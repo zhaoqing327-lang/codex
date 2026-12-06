@@ -13,7 +13,9 @@
     "./surfcore.compat.json": "./surfcore.compat.json",
     "./locale/*.json": "./locale/*.json",
     "./docs/*": "./docs/*",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./client": "./client.js",
+    "./client-api": "./lib/client-api.js"
   },
   "files": [
     "index.js",
@@ -23,7 +25,8 @@
     "docs",
     "icon.svg",
     "surfcore.compat.json",
-    "README.md"
+    "README.md",
+    "client.js"
   ],
   "engines": {
     "node": ">=20",
@@ -33,6 +36,15 @@
     "bundle": {
       "patch": [
         "./cordis.patch.yml"
+      ]
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "slots"
+      ],
+      "external": [
+        "react"
       ]
     }
   }
