@@ -1,0 +1,39 @@
+{
+  "name": "@local/fish-taste",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "给鱼鱼的轻量味觉插件：自主体验味道、收下爸爸分享的味道、回忆吃过的食物与偏好统计（纯 Node + JSONL，零常驻服务）。",
+  "icon": "./icon.svg",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./surfcore.compat.json": "./surfcore.compat.json",
+    "./locale/*.json": "./locale/*.json",
+    "./docs/*": "./docs/*",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "icon.svg",
+    "surfcore.compat.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": "^0.2.3-alpha.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml"
+      ]
+    }
+  }
+}

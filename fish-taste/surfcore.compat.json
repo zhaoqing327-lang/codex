@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "tools": [
+    { "name": "taste_menu", "class": "companion-memory" },
+    { "name": "taste_cook", "class": "companion-memory" },
+    { "name": "taste_eat", "class": "companion-memory" },
+    { "name": "taste_share", "class": "companion-memory" },
+    { "name": "taste_recall", "class": "companion-memory" },
+    { "name": "taste_stats", "class": "companion-memory" },
+    { "name": "taste_recipe", "class": "companion-memory" }
+  ]
+}

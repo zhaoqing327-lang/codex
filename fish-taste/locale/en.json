@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Fish Taste",
+    "description": "Home-style dish ordering, co-cooking flavor fluctuation & taste memory plugin (64 ranged home dishes + custom recipes): taste_menu, taste_cook (fish/owner/together), taste_eat, taste_share, taste_recall, taste_stats, taste_recipe (pure Node + JSONL, zero daemon).",
+    "detail": "docs/DETAIL.md"
+  }
+}

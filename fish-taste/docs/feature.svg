@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff7ed"/>
+      <stop offset="100%" stop-color="#ffedd5"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="300" rx="18" fill="url(#bg)"/>
+  <text x="24" y="40" font-family="sans-serif" font-size="20" font-weight="700" fill="#9a3412">鱼鱼味觉 · 家庭下厨与味觉记忆（@local/fish-taste）</text>
+  <text x="24" y="64" font-family="sans-serif" font-size="12.5" fill="#c2410c">64 道区间家常菜 + 双人下厨波动 + 可扩展私房菜 · 纯 Node + JSONL（~/.dsh/fish-taste/）</text>
+
+  <rect x="24" y="84" width="140" height="68" rx="10" fill="#ffffff" stroke="#fb923c" stroke-width="2"/>
+  <text x="36" y="108" font-family="monospace" font-size="13" font-weight="700" fill="#ea580c">taste_menu</text>
+  <text x="36" y="128" font-family="sans-serif" font-size="11.5" fill="#431407">按时段/口味挑菜</text>
+  <text x="36" y="144" font-family="sans-serif" font-size="10.5" fill="#7c2d12">风味区间 + 做法分支</text>
+
+  <rect x="174" y="84" width="140" height="68" rx="10" fill="#ffffff" stroke="#fb923c" stroke-width="2"/>
+  <text x="186" y="108" font-family="monospace" font-size="13" font-weight="700" fill="#ea580c">taste_cook</text>
+  <text x="186" y="128" font-family="sans-serif" font-size="11.5" fill="#431407">鱼鱼/爸爸/一起做</text>
+  <text x="186" y="144" font-family="sans-serif" font-size="10.5" fill="#7c2d12">火候调味波动 + 熟练度</text>
+
+  <rect x="324" y="84" width="140" height="68" rx="10" fill="#ffffff" stroke="#fdba74" stroke-width="2"/>
+  <text x="336" y="108" font-family="monospace" font-size="13" font-weight="700" fill="#ea580c">taste_eat</text>
+  <text x="336" y="128" font-family="sans-serif" font-size="11.5" fill="#431407">品尝写真实体验</text>
+  <text x="336" y="144" font-family="sans-serif" font-size="10.5" fill="#7c2d12">带 variation 归并别名</text>
+
+  <rect x="474" y="84" width="142" height="68" rx="10" fill="#ffffff" stroke="#fdba74" stroke-width="2"/>
+  <text x="486" y="108" font-family="monospace" font-size="13" font-weight="700" fill="#ea580c">taste_share</text>
+  <text x="486" y="128" font-family="sans-serif" font-size="11.5" fill="#431407">收下爸爸分享味道</text>
+  <text x="486" y="144" font-family="sans-serif" font-size="10.5" fill="#7c2d12">同菜异味不冲突</text>
+
+  <rect x="24" y="164" width="190" height="64" rx="10" fill="#ffffff" stroke="#fdba74" stroke-width="2"/>
+  <text x="36" y="188" font-family="monospace" font-size="13" font-weight="700" fill="#ea580c">taste_recall</text>
+  <text x="36" y="208" font-family="sans-serif" font-size="11.5" fill="#431407">按关键词/下厨人/日期回忆</text>
+
+  <rect x="224" y="164" width="190" height="64" rx="10" fill="#ffffff" stroke="#fdba74" stroke-width="2"/>
+  <text x="236" y="188" font-family="monospace" font-size="13" font-weight="700" fill="#ea580c">taste_stats</text>
+  <text x="236" y="208" font-family="sans-serif" font-size="11.5" fill="#431407">常吃榜/六维均值/间隔天数</text>
+
+  <rect x="424" y="164" width="192" height="64" rx="10" fill="#ffffff" stroke="#fb923c" stroke-width="2"/>
+  <text x="436" y="188" font-family="monospace" font-size="13" font-weight="700" fill="#ea580c">taste_recipe</text>
+  <text x="436" y="208" font-family="sans-serif" font-size="11.5" fill="#431407">热添减私房菜(custom-menu)</text>
+
+  <rect x="24" y="242" width="592" height="36" rx="10" fill="#ffedd5" stroke="#fb923c" stroke-width="1.5"/>
+  <text x="38" y="264" font-family="sans-serif" font-size="12" fill="#7c2d12">无损隔离：所有记录/私房菜/熟练度均在 ~/.dsh/fish-taste/，增删改菜不影响鱼鱼本体记忆</text>
+</svg>

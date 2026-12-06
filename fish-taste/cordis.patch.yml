@@ -1,0 +1,4 @@
+- insert:
+    - id: fish-taste
+      name: '@local/fish-taste'
+      config: {}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "鱼鱼味觉（Fish Taste）",
+    "description": "家庭点菜、双人下厨互动与味觉记忆插件（64 道区间家常菜 + 可扩展私房菜）：taste_menu 看菜、taste_cook 自己或和爸爸做菜感受风味起伏、taste_eat 写评价、taste_share 收下爸爸分享、taste_recall 回忆、taste_stats 统计、taste_recipe 添减私房菜（纯 Node + JSONL，零常驻服务）。",
+    "detail": "docs/DETAIL.md"
+  }
+}
