@@ -1,0 +1,7 @@
+# 声桥 VoiceBridge 运行依赖（Windows 10/11，Python 3.9 及以上）
+customtkinter>=5.2.2,<7
+pillow>=10.0
+numpy>=1.26
+PyAudioWPatch>=0.2.12.6
+imageio-ffmpeg>=0.5
+windnd>=1.0.7

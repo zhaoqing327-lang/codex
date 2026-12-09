@@ -1,0 +1,94 @@
+name: VoiceBridge (Windows build & test)
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "voicebridge/**"
+      - ".github/workflows/voicebridge-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voicebridge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: voicebridge
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller pytest
+
+      - name: Unit tests
+        run: python -m pytest -q tests
+
+      - name: Install virtual audio cable (VB-CABLE) for end-to-end tests
+        uses: LABSN/sound-ci-helpers@v1
+        continue-on-error: true
+
+      - name: Audio end-to-end self-test (record via loopback, send via CABLE)
+        id: audio
+        continue-on-error: true
+        run: python -m app.selftest --audio selftest-out/audio
+
+      - name: UI self-test (real audio backend)
+        id: ui_real
+        continue-on-error: true
+        run: python VoiceBridge.pyw --selftest-ui selftest-out/ui-real
+
+      - name: UI self-test (demo flow, screenshots)
+        id: ui_demo
+        continue-on-error: true
+        run: python VoiceBridge.pyw --selftest-ui selftest-out/ui-demo --demo
+
+      - name: Build exe (PyInstaller)
+        run: python tools/build_exe.py
+
+      - name: Smoke-test packaged exe
+        id: exe
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "selftest-out/exe"
+          $exe = Get-ChildItem dist -Recurse -Filter *.exe | Select-Object -First 1
+          Write-Host "exe: $($exe.FullName)"
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--selftest-ui", "`"$out`"", "--demo" -Wait -PassThru
+          Get-Content (Join-Path $out "ui_result.json") -ErrorAction SilentlyContinue
+          exit $p.ExitCode
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceBridge-Windows
+          path: voicebridge/dist/
+          if-no-files-found: error
+
+      - name: Upload self-test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-output
+          path: voicebridge/selftest-out/
+
+      - name: Fail if any self-test failed
+        if: steps.audio.outcome == 'failure' || steps.ui_real.outcome == 'failure' || steps.ui_demo.outcome == 'failure' || steps.exe.outcome == 'failure'
+        shell: pwsh
+        run: |
+          Write-Host "audio=${{ steps.audio.outcome }} ui_real=${{ steps.ui_real.outcome }} ui_demo=${{ steps.ui_demo.outcome }} exe=${{ steps.exe.outcome }}"
+          exit 1
