@@ -200,6 +200,24 @@ def run_audio_selftest(out_dir: str) -> int:
     loop_name = next((d.name for d in devices.loopbacks if d.label == cable.name), None)
     check("cable loopback present", loop_name is not None, loop_name or "")
 
+    # --- 0. 直接内录诊断：播放测试音的同时内录，看能不能收到声音 ---------------------
+    got: list[np.ndarray] = []
+    cap = backend.start_capture(loop_name, got.append)
+    cap_rate = cap.rate
+    t0 = time.monotonic()
+    backend.play(_tone_bursts(CANON_RATE, [(0.3, False), (1.5, True), (0.3, False)]), CANON_RATE,
+                 cable.name, threading.Event(), None)
+    time.sleep(0.3)
+    cap.stop()
+    elapsed = time.monotonic() - t0
+    raw = np.concatenate(got) if got else np.zeros(0, np.float32)
+    peak = float(np.max(np.abs(raw))) if raw.size else 0.0
+    check("loopback delivers data", raw.size > 0.5 * elapsed * cap_rate,
+          f"chunks={len(got)} samples={raw.size} expected~{int(elapsed * cap_rate)} rate={cap_rate}")
+    check("loopback hears the played signal", peak > 0.05, f"peak={peak:.4f} rms={media.db(raw):.1f}dB")
+    if raw.size:
+        media.write_wav(out / "loopback_capture.wav", raw, cap_rate)
+
     # --- 1. 录制导出：自动分段 -------------------------------------------------
     events: queue.Queue = queue.Queue()
     rec_dir = out / "recordings"
@@ -214,20 +232,24 @@ def run_audio_selftest(out_dir: str) -> int:
     time.sleep(0.5)
     session.stop()
     saved = []
+    max_level = -120.0
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         try:
             ev = events.get(timeout=1)
         except queue.Empty:
             continue
-        if ev[0] == "rec_saved":
+        if ev[0] == "rec_level":
+            max_level = max(max_level, ev[1])
+        elif ev[0] == "rec_saved":
             saved.append((Path(ev[1]).name, round(ev[2], 2), ev[3]))
         elif ev[0] == "rec_error":
             report["errors"].append(ev[1])
         elif ev[0] == "rec_stopped":
             break
     report["auto_clips"] = saved
-    check("auto split saved 2 clips", len(saved) == 2, json.dumps(saved, ensure_ascii=False))
+    check("auto split saved 2 clips", len(saved) == 2,
+          json.dumps(saved, ensure_ascii=False) + f" max_level={max_level:.1f}dB")
     if len(saved) == 2:
         d1, d2 = saved[0][1], saved[1][1]
         check("clip durations plausible", 1.0 <= d1 <= 2.3 and 0.8 <= d2 <= 2.1, f"{d1}s, {d2}s")

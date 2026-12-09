@@ -42,7 +42,43 @@ jobs:
         uses: LABSN/sound-ci-helpers@v1
         continue-on-error: true
 
+      - name: Allow microphone access for desktop apps (CI runner)
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $paths = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone',
+                   'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone',
+                   'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged'
+          foreach ($p in $paths) { New-Item -Path $p -Force | Out-Null; Set-ItemProperty -Path $p -Name Value -Value 'Allow' }
+
+      - name: Audio device diagnostics
+        continue-on-error: true
+        shell: powershell
+        run: |
+          Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
+          Install-Module -Name AudioDeviceCmdlets -Force -Scope CurrentUser -AllowClobber
+          Import-Module AudioDeviceCmdlets
+          Get-AudioDevice -List | Format-Table Index, Default, Type, Name -AutoSize | Out-String -Width 200
+          Write-Host "playback volume: $(Get-AudioDevice -PlaybackVolume)  mute: $(Get-AudioDevice -PlaybackMute)"
+          Write-Host "recording volume: $(Get-AudioDevice -RecordingVolume)  mute: $(Get-AudioDevice -RecordingMute)"
+
       - name: Audio end-to-end self-test (record via loopback, send via CABLE)
+        id: audio_first
+        continue-on-error: true
+        run: python -m app.selftest --audio selftest-out/audio-first
+
+      - name: Set playback volume to 100% and unmute
+        continue-on-error: true
+        shell: powershell
+        run: |
+          Import-Module AudioDeviceCmdlets
+          Set-AudioDevice -PlaybackVolume 100
+          Set-AudioDevice -PlaybackMute $false
+          Set-AudioDevice -RecordingVolume 100
+          Set-AudioDevice -RecordingMute $false
+          Write-Host "playback volume: $(Get-AudioDevice -PlaybackVolume)  mute: $(Get-AudioDevice -PlaybackMute)"
+
+      - name: Audio end-to-end self-test (after volume fix)
         id: audio
         continue-on-error: true
         run: python -m app.selftest --audio selftest-out/audio
