@@ -3,8 +3,11 @@
     python -m tests.fake_comfyui --port 8188 --delay 0.15 --full-size
 
 实现了 ChromaStudio 用到的接口：/system_stats、/upload/image、/prompt、/queue、
-/interrupt、/history/{id}、/view 与 /ws（推送 execution_start / executing / progress /
-executed / execution_success / execution_error / execution_interrupted 事件）。
+/interrupt、/free、/object_info/{class}、/history/{id}、/view 与 /ws（推送 execution_start /
+executing / progress / executed / execution_success / execution_error / execution_interrupted 事件）。
+
+局部重绘校验：独立实现 ImageScaleToTotalPixels 的尺寸算法，按 ComfyUI LoadImage 的方式
+（EXIF 摆正）读取上传的参考图与遮罩，缩放后尺寸不一致时报 execution_error，模拟真实 ComfyUI 的失败。
 """
 
 from __future__ import annotations
@@ -23,7 +26,36 @@ from aiohttp import web
 KNOWN_NODES = {
     "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode", "EmptySD3LatentImage",
     "KSampler", "VAEDecode", "SaveImage", "LoadImage", "ImageScaleToTotalPixels", "VAEEncode",
+    "ImageToMask", "SetLatentNoiseMask", "ImageCompositeMasked",
 }
+
+MODEL_LISTS = {
+    "unet_name": ["Chroma1-HD-Q5_K_M.gguf"],
+    "clip_name": ["t5-v1_1-xxl-encoder-Q5_K_M.gguf"],
+    "vae_name": ["ae.safetensors"],
+}
+
+
+def comfy_scaled_size(width: int, height: int, megapixels: float, steps: int) -> tuple[int, int]:
+    """ComfyUI ImageScaleToTotalPixels 的尺寸算法（独立实现，用于校验对齐）。"""
+    total = megapixels * 1024 * 1024
+    scale_by = math.sqrt(total / (width * height))
+    steps = max(1, int(steps))
+    return (int(round(width * scale_by / steps) * steps),
+            int(round(height * scale_by / steps) * steps))
+
+
+def loaded_size(data: bytes) -> tuple[int, int]:
+    """像 ComfyUI LoadImage 一样按 EXIF 摆正后的尺寸。"""
+    try:
+        from io import BytesIO
+
+        from PIL import Image, ImageOps
+
+        with Image.open(BytesIO(data)) as im:
+            return ImageOps.exif_transpose(im).size
+    except ImportError:
+        return png_size(data)
 
 
 def encode_png(width: int, height: int, pixel) -> bytes:
@@ -107,6 +139,11 @@ class FakeComfyUI:
         self.interrupt_calls: list[Any] = []
         self.deleted: list[str] = []
         self.sockets: dict[str, web.WebSocketResponse] = {}
+        self.free_calls: list[dict[str, Any]] = []
+        self.timeline: list[tuple[str, float]] = []  # 与假 VLM 共享，用于校验调用顺序
+        self.vram_reserved = 0
+        self.support_free = True
+        self.object_info_overrides: dict[str, Any] = {}
         self.fail_prompt: tuple[int, Any] | None = None
         self.fail_execution: dict[str, Any] | None = None
         self.hold = False  # True：采样器一直等待，直到被 /interrupt
@@ -125,6 +162,8 @@ class FakeComfyUI:
         app.router.add_get("/queue", self.get_queue)
         app.router.add_post("/queue", self.post_queue)
         app.router.add_post("/interrupt", self.post_interrupt)
+        app.router.add_post("/free", self.post_free)
+        app.router.add_get("/object_info/{node}", self.get_object_info)
         app.router.add_get("/history/{prompt_id}", self.get_history)
         app.router.add_get("/view", self.view)
         app.router.add_get("/ws", self.ws)
@@ -150,7 +189,40 @@ class FakeComfyUI:
 
     # ---- handlers -----------------------------------------------------
     async def system_stats(self, request: web.Request) -> web.Response:
-        return web.json_response({"system": {"comfyui_version": "fake"}, "devices": []})
+        devices = [{"name": "fake", "type": "cuda", "vram_total": 6 * 1024 ** 3,
+                    "vram_free": 6 * 1024 ** 3 - self.vram_reserved,
+                    "torch_vram_total": self.vram_reserved, "torch_vram_free": 0}]
+        return web.json_response({"system": {"comfyui_version": "fake"}, "devices": devices})
+
+    async def post_free(self, request: web.Request) -> web.Response:
+        if not self.support_free:
+            return web.Response(status=404)
+        body = await request.json()
+        self.free_calls.append(body)
+        self.timeline.append(("free", asyncio.get_running_loop().time()))
+        if body.get("unload_models") or body.get("free_memory"):
+            self.vram_reserved = 0
+        return web.json_response({})
+
+    async def get_object_info(self, request: web.Request) -> web.Response:
+        node = request.match_info["node"]
+        if node in self.object_info_overrides:
+            info = self.object_info_overrides[node]
+            return web.json_response({node: info} if info is not None else {})
+        if node not in KNOWN_NODES:
+            return web.json_response({})
+        required: dict[str, Any] = {}
+        if node == "UnetLoaderGGUF":
+            required["unet_name"] = [MODEL_LISTS["unet_name"]]
+        elif node == "CLIPLoaderGGUF":
+            required["clip_name"] = [MODEL_LISTS["clip_name"]]
+            required["type"] = [["sd3", "flux", "chroma"]]
+        elif node == "VAELoader":
+            required["vae_name"] = ["COMBO", {"options": MODEL_LISTS["vae_name"]}]
+        elif node == "ImageScaleToTotalPixels":
+            required = {"image": ["IMAGE"], "upscale_method": [["nearest-exact", "lanczos"]],
+                        "megapixels": ["FLOAT", {}], "resolution_steps": ["INT", {}]}
+        return web.json_response({node: {"input": {"required": required}, "name": node}})
 
     async def upload_image(self, request: web.Request) -> web.Response:
         form = await request.post()
@@ -186,6 +258,7 @@ class FakeComfyUI:
             else str(uuid.uuid4())
         client_id = body.get("client_id") or ""
         self.prompts.append({"prompt_id": prompt_id, "body": body})
+        self.timeline.append(("prompt", asyncio.get_running_loop().time()))
         self._counter += 1
         self.pending.append(prompt_id)
         await self._work.put((prompt_id, graph, client_id))
@@ -264,18 +337,44 @@ class FakeComfyUI:
             finally:
                 self.running = None
 
+    def _scaled(self, graph: dict[str, Any], node_id: str) -> tuple[int, int] | None:
+        """ImageScaleToTotalPixels 节点的输出尺寸（输入为 LoadImage）。"""
+        node = graph[node_id]
+        source = graph.get(str(node["inputs"]["image"][0]))
+        if not source or source["class_type"] != "LoadImage":
+            return None
+        data = self.uploads.get(source["inputs"]["image"].split("/")[-1])
+        if not data:
+            return None
+        w, h = loaded_size(data)
+        return comfy_scaled_size(w, h, node["inputs"]["megapixels"],
+                                 node["inputs"].get("resolution_steps", 1))
+
     def _output_size(self, graph: dict[str, Any]) -> tuple[int, int]:
         for node in graph.values():
             if node["class_type"] == "EmptySD3LatentImage":
                 return node["inputs"]["width"], node["inputs"]["height"]
-        for node in graph.values():
-            if node["class_type"] == "LoadImage":
-                data = self.uploads.get(node["inputs"]["image"].split("/")[-1])
-                if data:
-                    w, h = png_size(data)
-                    scale = math.sqrt(1024 * 1024 / max(1, w * h))
-                    return max(16, round(w * scale / 16) * 16), max(16, round(h * scale / 16) * 16)
+        for node_id, node in graph.items():
+            if node["class_type"] == "VAEEncode":
+                size = self._scaled(graph, str(node["inputs"]["pixels"][0]))
+                if size:
+                    return size
         return 1024, 1024
+
+    def _inpaint_alignment_error(self, graph: dict[str, Any]) -> str | None:
+        """ImageCompositeMasked / SetLatentNoiseMask 的遮罩必须与原图缩放后尺寸一致。"""
+        for node in graph.values():
+            if node["class_type"] != "ImageCompositeMasked":
+                continue
+            dest = self._scaled(graph, str(node["inputs"]["destination"][0]))
+            mask_node = graph[str(node["inputs"]["mask"][0])]
+            mask_scale = str(mask_node["inputs"]["image"][0])
+            mask_size = self._scaled(graph, mask_scale)
+            if dest is None or mask_size is None:
+                return "inpaint inputs missing"
+            if dest != mask_size:
+                return f"mask {mask_size} does not match image {dest}"
+        return None
 
     def _finish(self, prompt_id: str, status_str: str, messages: list[Any],
                 outputs: dict[str, Any] | None = None) -> None:
@@ -295,6 +394,15 @@ class FakeComfyUI:
         order = sorted(graph, key=lambda k: int(k) if k.isdigit() else 999)
         outputs: dict[str, Any] = {}
         seed = 0
+        self.vram_reserved = 3 * 1024 ** 3  # 模型已加载
+        alignment = self._inpaint_alignment_error(graph)
+        if alignment:
+            error = {**base, "node_id": "17", "node_type": "ImageCompositeMasked",
+                     "exception_type": "RuntimeError", "exception_message": alignment}
+            await self._send(client_id, "execution_error", error)
+            self._finish(prompt_id, "error", [["execution_error", error]])
+            await self._send(client_id, "executing", {**base, "node": None})
+            return
         for node_id in order:
             node = graph[node_id]
             class_type = node["class_type"]
@@ -336,6 +444,7 @@ class FakeComfyUI:
                 await self._send(client_id, "executed",
                                  {**base, "node": node_id, "display_node": node_id, "output": output})
         await self._send(client_id, "execution_success", {**base, "timestamp": 0})
+        self.timeline.append(("prompt_done", asyncio.get_running_loop().time()))
         self._finish(prompt_id, "success", [["execution_success", base]], outputs)
         await self._send(client_id, "executing", {**base, "node": None})
 

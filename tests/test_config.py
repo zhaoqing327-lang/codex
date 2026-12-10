@@ -41,11 +41,21 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.models.clip, "t5-v1_1-xxl-encoder-Q5_K_M.gguf")
         self.assertEqual(config.models.clip_type, "chroma")
         self.assertEqual(config.models.vae, "ae.safetensors")
-        self.assertEqual(config.defaults.steps, 25)
-        self.assertEqual(config.defaults.cfg, 4.0)
+        self.assertEqual(config.defaults.steps, 28)
+        self.assertEqual(config.defaults.cfg, 3.5)
         self.assertEqual(config.defaults.sampler_name, "euler")
         self.assertEqual(config.defaults.scheduler, "beta")
-        self.assertIn("watermark", config.defaults.negative_prompt)
+        self.assertEqual(
+            config.defaults.negative_prompt,
+            "low quality, ugly, unfinished, out of focus, deformed, disfigure, blurry, smudged, "
+            "restricted palette, flat colors, bad anatomy, extra limbs, poorly drawn hands, "
+            "worst quality, watermark, text")
+        # VLM：默认启用但未填路径 → 视为未配置，生图回退为直接使用原文
+        self.assertTrue(config.vlm.enabled)
+        self.assertFalse(config.vlm.configured)
+        self.assertEqual(config.vlm.url, "http://127.0.0.1:8189")
+        self.assertEqual((config.vlm.host, config.vlm.port), ("127.0.0.1", 8189))
+        self.assertEqual((config.vlm.gpu_layers, config.vlm.ctx_size), (99, 4096))
         self.assertEqual(config.app_url, "http://127.0.0.1:7860")
         self.assertEqual((config.comfyui_host, config.comfyui_port), ("127.0.0.1", 8188))
 
@@ -55,7 +65,19 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(example[key], DEFAULT_CONFIG[key], key)
         for key in ("comfyui_dir", "comfyui_python"):
             self.assertIn(key, example)
-        parse_config(example)  # 示例文件本身必须合法
+        # vlm 段除三个本机路径外与默认值一致
+        vlm = dict(example["vlm"])
+        for key in ("server_bin", "model", "mmproj"):
+            self.assertTrue(vlm.pop(key), key)
+        expected = {k: v for k, v in DEFAULT_CONFIG["vlm"].items()
+                    if k not in ("server_bin", "model", "mmproj")}
+        self.assertEqual(vlm, expected)
+        config = parse_config(example)  # 示例文件本身必须合法
+        self.assertTrue(config.vlm.configured)
+        self.assertTrue(config.vlm.server_bin.endswith("llama-server.exe"))
+        self.assertTrue(config.vlm.model.endswith(
+            "Huihui-Qwen3-VL-4B-Instruct-abliterated-Q5_K_M.gguf"))
+        self.assertTrue(config.vlm.mmproj.endswith("mmproj-F16.gguf"))
 
     def test_partial_override_is_merged(self) -> None:
         path = self.write({"app_port": 9000, "models": {"unet": "x.gguf"},
@@ -65,7 +87,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.models.unet, "x.gguf")
         self.assertEqual(config.models.vae, "ae.safetensors")  # 未覆盖的字段保留默认值
         self.assertEqual(config.defaults.steps, 30)
-        self.assertEqual(config.defaults.cfg, 4.0)
+        self.assertEqual(config.defaults.cfg, 3.5)
         self.assertEqual(config.source, path)
 
     def test_trailing_slash_and_paths(self) -> None:
@@ -136,6 +158,45 @@ class ConfigTest(unittest.TestCase):
             self.assertIsNone(config.source)
             self.assertEqual(config.app_port, 7860)
             self.assertEqual(config.data_dir, self.dir / "data")
+
+
+class VLMConfigTest(unittest.TestCase):
+    def test_full_section(self) -> None:
+        config = parse_config({"vlm": {
+            "enabled": True, "url": "http://127.0.0.1:9100/",
+            "server_bin": "Z:/vlm/bin/llama-server.exe", "model": "Z:/vlm/m.gguf",
+            "mmproj": "Z:/vlm/mmproj.gguf", "gpu_layers": 40, "ctx_size": 8192,
+            "extra_args": ["--flash-attn", "on"], "startup_timeout": 60}})
+        vlm = config.vlm
+        self.assertTrue(vlm.configured)
+        self.assertEqual(vlm.url, "http://127.0.0.1:9100")
+        self.assertEqual(vlm.port, 9100)
+        self.assertEqual((vlm.gpu_layers, vlm.ctx_size), (40, 8192))
+        self.assertEqual(vlm.extra_args, ("--flash-attn", "on"))
+        self.assertEqual(vlm.startup_timeout, 60.0)
+
+    def test_disabled_or_missing_paths_is_not_configured(self) -> None:
+        paths = {"server_bin": "a.exe", "model": "m.gguf", "mmproj": "p.gguf"}
+        self.assertFalse(parse_config({"vlm": {**paths, "enabled": False}}).vlm.configured)
+        self.assertFalse(parse_config({"vlm": {**paths, "mmproj": ""}}).vlm.configured)
+        self.assertTrue(parse_config({"vlm": paths}).vlm.configured)  # 未写的字段沿用默认
+
+    def test_invalid_values(self) -> None:
+        with self.assertRaises(ConfigError) as ctx:
+            parse_config({"vlm": {"enabled": "yes", "url": "8189", "gpu_layers": -1,
+                                  "ctx_size": 10, "extra_args": "--x",
+                                  "startup_timeout": 1}})
+        message = str(ctx.exception)
+        for fragment in ("vlm.enabled", "vlm.url", "vlm.gpu_layers", "vlm.ctx_size",
+                         "vlm.extra_args", "vlm.startup_timeout"):
+            self.assertIn(fragment, message)
+        with self.assertRaises(ConfigError):
+            parse_config({"vlm": "on"})
+
+    def test_backslash_escape_in_vlm_path(self) -> None:
+        with self.assertRaises(ConfigError) as ctx:
+            parse_config({"vlm": {"model": "Z:\new\\m.gguf"}})  # \n 被 JSON 解析成换行
+        self.assertIn("vlm.model", str(ctx.exception))
 
 
 class EscapedPathTest(unittest.TestCase):

@@ -110,6 +110,39 @@ class ComfyClient:
         except ComfyUIError:
             return False
 
+    async def torch_vram_reserved(self) -> int | None:
+        """PyTorch 当前在显卡上保留的显存（字节）；拿不到时返回 None。"""
+        try:
+            stats = await self.system_stats()
+        except ComfyUIError:
+            return None
+        devices = stats.get("devices") if isinstance(stats, dict) else None
+        if not isinstance(devices, list) or not devices or not isinstance(devices[0], dict):
+            return None
+        value = devices[0].get("torch_vram_total")
+        return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) \
+            else None
+
+    async def free(self, *, unload_models: bool = True, free_memory: bool = True) -> None:
+        """POST /free：卸载模型、清空缓存，把显存还给系统（本地 VLM 运行前必须调用）。"""
+        payload = {"unload_models": unload_models, "free_memory": free_memory}
+        status, body = await self._request("POST", "/free", json=payload, timeout=15)
+        if status == 404:
+            raise ComfyUIError(
+                "当前 ComfyUI 版本过旧，不支持释放显存（/free），无法安全运行本地理解引擎："
+                "请更新 ComfyUI，或在输入栏关闭「智能理解」后直接生成。",
+                status=502, code="free_unsupported", detail=body)
+        if status != 200:
+            raise ComfyUIError(f"让 ComfyUI 释放显存失败（HTTP {status}）", detail=body)
+
+    async def object_info(self, class_type: str) -> dict[str, Any] | None:
+        """GET /object_info/{class}：节点不存在时返回 None。"""
+        status, body = await self._request("GET", f"/object_info/{class_type}", timeout=20)
+        if status != 200 or not isinstance(body, dict):
+            return None
+        info = body.get(class_type)
+        return info if isinstance(info, dict) else None
+
     async def upload_image(self, data: bytes, filename: str,
                            content_type: str = "application/octet-stream") -> str:
         """POST /upload/image，返回可直接用于 LoadImage 的图片名（含子目录）。"""
@@ -184,8 +217,8 @@ class ComfyClient:
         return body
 
     # ---- WebSocket ----------------------------------------------------------
-    async def run_events(self, handler: EventHandler, *, retry_delay: float = 1.0,
-                         max_retry_delay: float = 5.0) -> None:
+    async def run_events(self, handler: EventHandler, *, retry_delay: float = 0.5,
+                         max_retry_delay: float = 2.0) -> None:
         """常驻任务：连接 /ws 并把事件分发给 handler，断线后自动重连。"""
         delay = retry_delay
         while not self._closed:

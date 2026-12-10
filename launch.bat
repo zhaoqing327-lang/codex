@@ -1,5 +1,7 @@
 @echo off
-rem ChromaStudio one-click launcher for Windows.
+rem ChromaStudio launcher with a console window (debug / troubleshooting mode).
+rem For daily use run install_shortcut.bat once and start ChromaStudio from the
+rem desktop icon: it uses pythonw.exe and never shows a console window.
 rem Starts ComfyUI in the background if needed, then opens the app window.
 setlocal EnableExtensions
 cd /d "%~dp0"

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -15,7 +14,10 @@ from . import APP_NAME, __version__
 from . import workflow as wf
 from .comfy import ComfyUIError
 from .config import APP_ROOT, AppConfig
-from .studio import Studio, StudioError
+from .engine import Engine
+from .imaging import make_thumbnail
+from .lifecycle import Lifecycle
+from .studio import MAX_COUNT, MAX_QUEUE, Studio, StudioError
 
 log = logging.getLogger("chromastudio.server")
 
@@ -29,6 +31,10 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 
 STUDIO_KEY = web.AppKey("studio", Studio)
 CONFIG_KEY = web.AppKey("config", AppConfig)
+LIFECYCLE_KEY = web.AppKey("lifecycle", Lifecycle)
+ENGINE_KEY = web.AppKey("engine", Engine)
+UNGUARDED_POSTS = {"/api/bye"}  # 页面关闭信标（sendBeacon 无法携带自定义头；仅作为提示，无副作用）
+GENERATE_FIELDS = ("prompt", "aspect", "denoise", "style", "count", "smart", "variation_of")
 
 
 def _dumps(obj: Any) -> str:
@@ -71,7 +77,8 @@ async def guard_middleware(request: web.Request, handler: Handler) -> web.Stream
         return error_response(403, "forbidden_host", "非法访问来源。")
 
     # 修改类请求必须带自定义头（浏览器跨站请求无法伪造，防 CSRF）
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(CLIENT_HEADER) != "1":
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(CLIENT_HEADER) != "1" \
+            and request.path not in UNGUARDED_POSTS:
         return error_response(403, "forbidden", "非法请求来源。")
 
     try:
@@ -114,7 +121,13 @@ def _meta() -> dict[str, Any]:
         "version": __version__,
         "aspects": [preset.to_dict() for preset in wf.ASPECT_PRESETS.values()],
         "default_aspect": wf.DEFAULT_ASPECT,
+        "styles": [preset.to_dict() for preset in wf.STYLE_PRESETS.values()],
+        "default_style": wf.DEFAULT_STYLE,
         "denoise": {"min": wf.DENOISE_MIN, "max": wf.DENOISE_MAX, "default": wf.DENOISE_DEFAULT},
+        "inpaint_denoise": {"min": wf.INPAINT_DENOISE_MIN, "max": wf.INPAINT_DENOISE_MAX,
+                            "default": wf.INPAINT_DENOISE_DEFAULT},
+        "max_count": MAX_COUNT,
+        "max_queue": MAX_QUEUE,
         "max_upload_bytes": MAX_UPLOAD_BYTES,
         "max_prompt_chars": MAX_PROMPT_CHARS,
     }
@@ -141,6 +154,9 @@ async def api_events(request: web.Request) -> web.StreamResponse:
     )
     await resp.prepare(request)
     queue = studio.hub.subscribe()
+    lifecycle = request.app.get(LIFECYCLE_KEY)
+    if lifecycle is not None:
+        lifecycle.client_connected()
     try:
         await resp.write(b"retry: 2000\n\n")
         await _sse_send(resp, "hello", {**_meta(), **studio.status()})
@@ -157,6 +173,8 @@ async def api_events(request: web.Request) -> web.StreamResponse:
         pass  # 浏览器关闭或刷新
     finally:
         studio.hub.unsubscribe(queue)
+        if lifecycle is not None:
+            lifecycle.client_disconnected()
     return resp
 
 
@@ -177,13 +195,12 @@ async def _read_part(part: Any, limit: int) -> bytes:
 
 async def api_generate(request: web.Request) -> web.Response:
     studio = request.app[STUDIO_KEY]
-    if studio.busy:
-        raise StudioError("正在生成中，请等待完成或先停止当前任务。", status=409, code="busy")
-    if request.content_length and request.content_length > MAX_UPLOAD_BYTES + 1024 * 1024:
+    if request.content_length and request.content_length > 2 * MAX_UPLOAD_BYTES + 1024 * 1024:
         raise StudioError("参考图太大（上限 30MB），请换一张图片。", status=413, code="too_large")
 
     fields: dict[str, str] = {}
     image: bytes | None = None
+    mask: bytes | None = None
     if request.content_type.startswith("multipart/"):
         reader = await request.multipart()
         while True:
@@ -195,14 +212,18 @@ async def api_generate(request: web.Request) -> web.Response:
                 data = await _read_part(part, MAX_UPLOAD_BYTES)
                 if data:
                     image = data
-            elif name in ("prompt", "aspect", "denoise"):
+            elif name == "mask":
+                data = await _read_part(part, MAX_UPLOAD_BYTES)
+                if data:
+                    mask = data
+            elif name in GENERATE_FIELDS:
                 raw = await _read_part(part, 64 * 1024)
                 fields[name] = raw.decode("utf-8", errors="replace")
             else:
                 await part.release()
     elif request.content_type == "application/x-www-form-urlencoded":
         form = await request.post()
-        fields = {k: str(form[k]) for k in ("prompt", "aspect", "denoise") if k in form}
+        fields = {k: str(form[k]) for k in GENERATE_FIELDS if k in form}
     elif request.content_type == "application/json":
         try:
             body = await request.json()
@@ -210,7 +231,7 @@ async def api_generate(request: web.Request) -> web.Response:
             raise StudioError("请求格式错误。", code="bad_json") from None
         if not isinstance(body, dict):
             raise StudioError("请求格式错误。", code="bad_json")
-        fields = {k: str(v) for k, v in body.items() if k in ("prompt", "aspect", "denoise")}
+        fields = {k: str(v) for k, v in body.items() if k in GENERATE_FIELDS and v is not None}
     else:
         raise StudioError("请求格式错误。", status=415, code="bad_content_type")
 
@@ -218,19 +239,67 @@ async def api_generate(request: web.Request) -> web.Response:
     if len(prompt) > MAX_PROMPT_CHARS:
         raise StudioError(f"描述太长了（上限 {MAX_PROMPT_CHARS} 字）。", code="prompt_too_long")
 
-    job = await studio.submit(
+    task = await studio.submit(
         prompt=prompt,
         aspect=fields.get("aspect"),
         denoise=fields.get("denoise"),
         reference=image,
+        mask=mask,
+        style=fields.get("style"),
+        count=fields.get("count", "1"),
+        smart=fields.get("smart", "1"),
+        variation_of=fields.get("variation_of"),
     )
-    return json_response({"job": job}, status=202)
+    return json_response({"task": task}, status=202)
+
+
+async def _json_body(request: web.Request) -> dict[str, Any]:
+    if request.content_type != "application/json" or not request.can_read_body:
+        return {}
+    try:
+        body = await request.json()
+    except ValueError:
+        raise StudioError("请求格式错误。", code="bad_json") from None
+    return body if isinstance(body, dict) else {}
 
 
 async def api_stop(request: web.Request) -> web.Response:
     studio = request.app[STUDIO_KEY]
-    job = await studio.cancel()
-    return json_response({"job": job})
+    body = await _json_body(request)
+    task_id = body.get("task_id") or request.query.get("task_id") or None
+    stopped = await studio.cancel(str(task_id) if task_id else None)
+    return json_response({"stopped": stopped})
+
+
+async def api_favorite(request: web.Request) -> web.Response:
+    studio = request.app[STUDIO_KEY]
+    try:
+        record_id = int(request.match_info["record_id"])
+    except ValueError:
+        raise StudioError("记录编号无效。", code="bad_param") from None
+    body = await _json_body(request)
+    favorite = body.get("favorite", True)
+    if not isinstance(favorite, bool):
+        raise StudioError("参数 favorite 应为 true 或 false。", code="bad_param")
+    record = studio.set_favorite(record_id, favorite)
+    if record is None:
+        raise StudioError("记录不存在或已被删除。", status=404, code="not_found")
+    return json_response({"record": record})
+
+
+async def api_engine_restart(request: web.Request) -> web.Response:
+    engine = request.app.get(ENGINE_KEY)
+    if engine is None:
+        raise StudioError("当前以独立服务模式运行，绘画引擎不由 ChromaStudio 管理。", status=409,
+                          code="engine_unmanaged")
+    return json_response({"engine": await engine.restart()})
+
+
+async def api_bye(request: web.Request) -> web.Response:
+    lifecycle = request.app.get(LIFECYCLE_KEY)
+    if lifecycle is not None:
+        lifecycle.bye()
+    return json_response({"ok": True})
 
 
 def _int_param(request: web.Request, name: str, default: int | None, lo: int, hi: int) -> int | None:
@@ -248,7 +317,15 @@ async def api_history(request: web.Request) -> web.Response:
     studio = request.app[STUDIO_KEY]
     limit = _int_param(request, "limit", 50, 1, 200) or 50
     before = _int_param(request, "before", None, 0, 2**62)
-    return json_response(studio.list_history(limit=limit, before_id=before))
+    favorite = request.query.get("favorite")
+    mode = request.query.get("mode") or None
+    if mode is not None and mode not in wf.MODES:
+        raise StudioError("参数 mode 无效。", code="bad_param")
+    query = (request.query.get("q") or "").strip()[:200] or None
+    return json_response(studio.list_history(
+        limit=limit, before_id=before,
+        favorite=True if favorite in ("1", "true") else None,
+        mode=mode, query=query))
 
 
 async def api_delete(request: web.Request) -> web.Response:
@@ -281,30 +358,6 @@ async def api_image(request: web.Request) -> web.StreamResponse:
     return resp
 
 
-def make_thumbnail(src: Path, dst: Path, max_side: int = THUMB_MAX_SIDE) -> bool:
-    """用 Pillow 生成 WEBP 缩略图；Pillow 不可用或失败时返回 False（前端改用原图）。"""
-    try:
-        from PIL import Image
-    except ImportError:
-        return False
-    tmp = dst.with_name(f".{dst.stem}.{uuid.uuid4().hex[:8]}.tmp")
-    try:
-        with Image.open(src) as im:
-            im.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
-            if im.mode not in ("RGB", "RGBA"):
-                im = im.convert("RGB")
-            im.save(tmp, "WEBP", quality=82, method=4)
-        tmp.replace(dst)
-        return True
-    except Exception:  # noqa: BLE001
-        log.debug("生成缩略图失败：%s", src, exc_info=True)
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        return False
-
-
 async def api_thumb(request: web.Request) -> web.StreamResponse:
     studio = request.app[STUDIO_KEY]
     name = request.match_info["name"]
@@ -322,11 +375,20 @@ async def api_reference(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
+async def api_mask(request: web.Request) -> web.StreamResponse:
+    studio = request.app[STUDIO_KEY]
+    path = _file_or_404(studio.masks_dir, request.match_info["name"])
+    return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 # ---- 应用工厂 -----------------------------------------------------------------------
 
 
 async def _on_startup(app: web.Application) -> None:
     await app[STUDIO_KEY].start()
+    engine = app.get(ENGINE_KEY)
+    if engine is not None:
+        engine.start_background()  # 不阻塞：界面先打开，引擎在后台热身
 
 
 async def _on_shutdown(app: web.Application) -> None:
@@ -334,16 +396,32 @@ async def _on_shutdown(app: web.Application) -> None:
 
 
 async def _on_cleanup(app: web.Application) -> None:
+    # 顺序：停止任务与本地 VLM → 关闭由我们拉起的 ComfyUI
     await app[STUDIO_KEY].close()
+    engine = app.get(ENGINE_KEY)
+    if engine is not None:
+        await engine.stop()
+    lifecycle = app.get(LIFECYCLE_KEY)
+    if lifecycle is not None:
+        await lifecycle.close()
 
 
-def create_app(config: AppConfig, *, studio: Studio | None = None) -> web.Application:
+def create_app(config: AppConfig, *, studio: Studio | None = None, engine: Engine | None = None,
+               lifecycle: Lifecycle | None = None) -> web.Application:
     app = web.Application(
         middlewares=[guard_middleware],
-        client_max_size=MAX_UPLOAD_BYTES + 2 * 1024 * 1024,
+        client_max_size=2 * MAX_UPLOAD_BYTES + 2 * 1024 * 1024,
     )
     app[CONFIG_KEY] = config
-    app[STUDIO_KEY] = studio or Studio(config)
+    studio = studio or Studio(config, engine=engine)
+    if engine is not None:
+        studio.engine = engine
+        engine.on_change = lambda snapshot: studio.publish_status()
+    app[STUDIO_KEY] = studio
+    if engine is not None:
+        app[ENGINE_KEY] = engine
+    if lifecycle is not None:
+        app[LIFECYCLE_KEY] = lifecycle
     app.on_startup.append(_on_startup)
     app.on_shutdown.append(_on_shutdown)
     app.on_cleanup.append(_on_cleanup)
@@ -356,9 +434,13 @@ def create_app(config: AppConfig, *, studio: Studio | None = None) -> web.Applic
     app.router.add_post("/api/stop", api_stop)
     app.router.add_get("/api/history", api_history)
     app.router.add_delete("/api/history/{record_id}", api_delete)
+    app.router.add_post("/api/history/{record_id}/favorite", api_favorite)
     app.router.add_get("/api/images/{name}", api_image)
     app.router.add_get("/api/thumbs/{name}", api_thumb)
     app.router.add_get("/api/refs/{name}", api_reference)
+    app.router.add_get("/api/masks/{name}", api_mask)
+    app.router.add_post("/api/engine/restart", api_engine_restart)
+    app.router.add_post("/api/bye", api_bye)
     return app
 
 
@@ -370,9 +452,17 @@ class PortInUse(Exception):
 
 
 async def serve(config: AppConfig, *,
-                on_ready: Callable[[str], None] | None = None) -> None:
-    """启动服务并一直运行，直到被取消（Ctrl+C）。"""
-    app = create_app(config)
+                on_ready: Callable[[str], Any] | None = None,
+                manage_engine: bool = False,
+                lifecycle: Lifecycle | None = None) -> str:
+    """启动服务并一直运行，直到被取消（Ctrl+C）或生命周期要求退出（窗口关闭）。
+
+    ``manage_engine``：由本进程在后台拉起 / 监控 ComfyUI；``on_ready(url)`` 在端口开始监听后
+    于线程池中调用（用于立即打开应用窗口）。返回退出原因。
+    """
+    engine = Engine(config) if manage_engine else None
+    lifecycle = lifecycle or Lifecycle(exit_when_closed=False)
+    app = create_app(config, engine=engine, lifecycle=lifecycle)
     runner = web.AppRunner(app, access_log=None, shutdown_timeout=3)
     await runner.setup()
     site = web.TCPSite(runner, config.app_host, config.app_port)
@@ -386,8 +476,14 @@ async def serve(config: AppConfig, *,
     log.info("ChromaStudio 已启动：%s", url)
     loop = asyncio.get_running_loop()
     if on_ready is not None:
-        loop.run_in_executor(None, on_ready, url)
+        def ready() -> None:
+            result = on_ready(url)
+            proc = getattr(result, "process", None)
+            if proc is not None:
+                loop.call_soon_threadsafe(lifecycle.watch_process, proc, loop)
+
+        loop.run_in_executor(None, ready)
     try:
-        await asyncio.Event().wait()
+        return await lifecycle.wait()
     finally:
         await runner.cleanup()

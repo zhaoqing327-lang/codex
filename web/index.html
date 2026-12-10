@@ -1,167 +1,306 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" translate="no">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0a0a0c">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f1ebdf">
+  <meta name="google" content="notranslate">
   <title>ChromaStudio</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icon-256.png" type="image/png" sizes="256x256">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
     <defs>
       <symbol id="i-image" viewBox="0 0 24 24"><path d="M14 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V11"/><path d="m4.5 17 4.6-4.6a1.5 1.5 0 0 1 2.1 0L16 17"/><path d="m14.5 15.5 1.4-1.4a1.5 1.5 0 0 1 2.1 0l1.7 1.7"/><path d="M18 3v6M15 6h6"/></symbol>
       <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
       <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
       <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor" stroke="none"/></symbol>
       <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></symbol>
       <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
       <symbol id="i-reuse" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
-      <symbol id="i-ref" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m4.5 16.5 4-4a1.5 1.5 0 0 1 2.1 0l5.4 5.4"/><circle cx="15.5" cy="8.5" r="1.5"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/></symbol>
+      <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14.5 4.5 19.5 9.5 11 18a2.8 2.8 0 0 1-4 0 2.8 2.8 0 0 1 0-4z"/><path d="M7 14c-2 .4-3 1.8-3 3.6 0 1 .1 1.9-.5 2.4 2.6.3 5.6-.4 6.5-3"/></symbol>
+      <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m4.5 15.5 9.8-9.8a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H7.9z"/><path d="M9 11l5 5M11 19h9"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+      <symbol id="i-invert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M12 3v18"/><path d="m8.5 10-2 2 2 2M15.5 10l2 2-2 2"/></symbol>
+      <symbol id="i-again" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.6"/><path d="M20 4v4.6h-4.6"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.4"/><path d="M4 20v-4.6h4.6"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4L19.5 8.5a2.1 2.1 0 0 0-3-3L6 16z"/><path d="m14.5 7.5 3 3"/></symbol>
+      <symbol id="i-mask" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7 15c1.8-3.6 4-1 5.6-3.8 1.2-2.1 3-2.4 4.4-1.4" stroke-width="3.2" opacity=".55"/></symbol>
+      <symbol id="i-album" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="9" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="5.5" rx="1.2"/><rect x="3.5" y="15" width="7" height="5.5" rx="1.2"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.2"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.5c.6 3.9 2.6 5.9 6.5 6.5-3.9.6-5.9 2.6-6.5 6.5-.6-3.9-2.6-5.9-6.5-6.5 3.9-.6 5.9-2.6 6.5-6.5z"/><path d="M18.5 15.5c.3 1.6 1 2.3 2.5 2.5-1.5.2-2.2.9-2.5 2.5-.3-1.6-1-2.3-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5z"/></symbol>
+      <symbol id="i-enso" viewBox="0 0 48 48"><path d="M26 7.5C15.6 6.4 7.6 13.4 7.4 23c-.2 9.8 7 17 16.4 16.8 9.1-.2 15.8-7 15.6-15.7-.1-5.3-2.5-9.6-6.3-12.6" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/></symbol>
     </defs>
   </svg>
 
   <div class="app" id="app">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
+        <svg class="brand-enso" aria-hidden="true"><use href="#i-enso"/></svg>
         <span class="brand-name">ChromaStudio</span>
+        <span class="brand-sub">本地画室</span>
       </div>
-      <div class="conn" id="conn" data-state="connecting" role="status">
-        <span class="conn-dot" aria-hidden="true"></span>
-        <span class="conn-text" id="connText">连接中</span>
+      <div class="top-right">
+        <div class="status-wrap">
+          <button type="button" class="status-pill" id="statusPill" data-state="connecting"
+                  aria-haspopup="dialog" aria-expanded="false" aria-controls="statusPop">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-text" id="statusText">连接画室</span>
+          </button>
+          <div class="popover status-pop" id="statusPop" role="dialog" aria-label="画室状态" hidden>
+            <div class="pop-row">
+              <span class="pop-key">绘画引擎</span>
+              <span class="pop-val" id="popEngine">—</span>
+            </div>
+            <p class="pop-note" id="popEngineNote" hidden></p>
+            <div class="pop-row">
+              <span class="pop-key">智能理解</span>
+              <span class="pop-val" id="popVlm">—</span>
+            </div>
+            <p class="pop-note" id="popVlmNote" hidden></p>
+            <ul class="pop-issues" id="popIssues" hidden></ul>
+            <details class="pop-log" id="popLogWrap" hidden>
+              <summary>查看引擎日志末尾</summary>
+              <pre id="popLog"></pre>
+            </details>
+            <div class="pop-actions">
+              <button type="button" class="text-btn" id="restartBtn" hidden>重新启动绘画引擎</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="album-btn" id="albumBtn" title="作品集（G）">
+          <svg><use href="#i-album"/></svg>
+          <span>作品集</span>
+          <span class="album-count" id="albumCount" hidden>0</span>
+        </button>
       </div>
     </header>
 
     <main class="main" id="main">
-      <section class="stage" id="stage">
-        <div class="stage-empty" id="stageEmpty">
-          <div class="empty-orb" aria-hidden="true"></div>
-          <h1 class="empty-title">想画点什么？</h1>
-          <p class="empty-sub">在下方写一句描述，或拖入一张参考图开始创作。</p>
-          <p class="empty-offline" id="emptyOffline" hidden>还没有连接到 ComfyUI，请确认它已启动。</p>
+      <section class="stage" id="stage" aria-live="polite">
+        <!-- 欢迎 / 引擎热身 -->
+        <div class="home" id="home">
+          <div class="home-card" id="homeWelcome">
+            <svg class="home-enso" viewBox="0 0 200 200" aria-hidden="true">
+              <path class="enso-path" d="M112 26C66 20 30 52 30 98c0 44 32 76 74 76 42 0 72-32 70-72-1-24-12-44-30-57"/>
+            </svg>
+            <h1 class="home-title">今天想画点什么？</h1>
+            <p class="home-sub">用中文写下画面，或把一张图片拖进来修改。一切都在这台电脑上完成。</p>
+            <div class="examples" id="examples"></div>
+          </div>
+          <div class="home-card warm" id="homeWarm" hidden>
+            <div class="warm-ink" aria-hidden="true"><span></span><span></span><span></span></div>
+            <svg class="home-enso drawing" viewBox="0 0 200 200" aria-hidden="true">
+              <path class="enso-path" d="M112 26C66 20 30 52 30 98c0 44 32 76 74 76 42 0 72-32 70-72-1-24-12-44-30-57"/>
+            </svg>
+            <h1 class="home-title" id="warmTitle">画室准备中…</h1>
+            <p class="home-sub" id="warmSub">正在唤醒绘画引擎，首次启动需要加载模型，通常一两分钟。</p>
+            <p class="warm-elapsed" id="warmElapsed"></p>
+            <div class="warm-actions" id="warmActions" hidden>
+              <button type="button" class="text-btn strong" id="warmRestart">重新启动绘画引擎</button>
+              <button type="button" class="text-btn" id="warmDetails">查看原因</button>
+            </div>
+            <p class="warm-tip" id="warmTip">现在就可以写下想法，引擎就绪后会自动开始。</p>
+          </div>
         </div>
 
-        <div class="stage-view" id="stageView" hidden>
-          <div class="frame-box">
-            <div class="frame" id="frame">
-              <img class="frame-img" id="frameImg" alt="" draggable="false">
-              <div class="frame-gen" id="frameGen" hidden>
-                <div class="gen-aurora" aria-hidden="true"></div>
-                <img class="gen-preview" id="genPreview" alt="" hidden>
-                <div class="gen-info">
-                  <div class="gen-percent" id="genPercent">0%</div>
-                  <div class="gen-stage" id="genStage">准备中</div>
-                </div>
-                <div class="gen-bar"><span id="genBar"></span></div>
-              </div>
-              <div class="frame-actions" id="frameActions">
-                <button type="button" class="icon-btn" data-action="zoom" title="查看大图" aria-label="查看大图"><svg><use href="#i-expand"/></svg></button>
-                <button type="button" class="icon-btn" data-action="save" title="保存原图" aria-label="保存原图"><svg><use href="#i-download"/></svg></button>
-                <button type="button" class="icon-btn" data-action="reuse" title="复用提示词" aria-label="复用提示词"><svg><use href="#i-reuse"/></svg></button>
-                <button type="button" class="icon-btn danger" data-action="delete" title="删除记录" aria-label="删除记录"><svg><use href="#i-trash"/></svg></button>
-              </div>
+        <!-- 单幅作品 / 进行中的任务 / 一组作品 -->
+        <div class="view" id="view" hidden>
+          <div class="sheet" id="sheet"></div>
+          <div class="label" id="label">
+            <div class="label-head">
+              <p class="label-title" id="labelTitle"></p>
+              <button type="button" class="fav-btn" id="favBtn" title="收藏（F）" aria-pressed="false">
+                <svg><use href="#i-star"/></svg>
+              </button>
             </div>
-          </div>
-          <div class="caption" id="caption">
-            <p class="caption-text" id="captionText"></p>
-            <div class="caption-meta" id="captionMeta"></div>
+            <p class="label-meta" id="labelMeta"></p>
+            <details class="label-ai" id="labelAi" hidden>
+              <summary>AI 理解为</summary>
+              <p id="labelAiText" lang="en"></p>
+            </details>
+            <div class="label-actions" id="labelActions"></div>
           </div>
         </div>
       </section>
 
-      <section class="gallery" id="gallery" hidden aria-label="历史画廊">
-        <div class="gallery-track" id="galleryTrack" role="list"></div>
+      <section class="strip" id="strip" aria-label="最近作品">
+        <div class="strip-track" id="stripTrack" role="list"></div>
       </section>
     </main>
-  </div>
 
-  <div class="dock" id="dock">
-    <form class="composer" id="composer" autocomplete="off" novalidate>
-      <div class="composer-progress" id="composerProgress" aria-hidden="true"><span></span></div>
-
-      <div class="ref-row" id="refRow" hidden>
-        <div class="ref-chip">
-          <img id="refThumb" alt="参考图">
-          <button type="button" class="ref-remove" id="refRemove" title="移除参考图" aria-label="移除参考图"><svg><use href="#i-close"/></svg></button>
+    <div class="dock" id="dock">
+      <form class="composer" id="composer" autocomplete="off" novalidate>
+        <div class="composer-head">
+          <div class="modes" id="modes" role="tablist" aria-label="创作方式">
+            <button type="button" role="tab" class="mode" data-mode="txt2img" aria-selected="true">创作</button>
+            <button type="button" role="tab" class="mode" data-mode="img2img" aria-selected="false">改图</button>
+            <button type="button" role="tab" class="mode" data-mode="inpaint" aria-selected="false">局部重绘</button>
+          </div>
+          <span class="composer-hint" id="composerHint">Enter 生成 · Shift+Enter 换行</span>
         </div>
-        <div class="ref-info">
-          <span class="ref-title">参考图</span>
-          <span class="ref-sub">画幅将自动跟随参考图比例</span>
-        </div>
-      </div>
 
-      <textarea id="prompt" rows="1" maxlength="4000" spellcheck="false"
-        placeholder="描述你想要的画面…（英文描述效果更佳）"></textarea>
-
-      <div class="composer-bar">
-        <div class="tools">
-          <button type="button" class="tool" id="refBtn" title="上传参考图（也可拖拽图片或 Ctrl+V 粘贴）">
-            <svg><use href="#i-image"/></svg><span class="tool-text">参考图</span>
-          </button>
-
-          <div class="pill-wrap">
-            <button type="button" class="tool" id="aspectBtn" aria-haspopup="menu" aria-expanded="false" title="画幅比例">
-              <span class="ratio-icon" id="aspectIcon" aria-hidden="true"></span>
-              <span class="tool-text" id="aspectLabel">1:1</span>
-              <svg class="chev"><use href="#i-chevron"/></svg>
+        <div class="composer-body">
+          <div class="ref-slot" id="refSlot" hidden>
+            <button type="button" class="ref-tile" id="refTile" title="更换图片">
+              <img id="refThumb" alt="" hidden>
+              <canvas id="refMask" hidden></canvas>
+              <span class="ref-empty" id="refEmpty"><svg><use href="#i-image"/></svg><span>添加图片</span></span>
             </button>
-            <div class="menu" id="aspectMenu" role="menu" hidden></div>
+            <button type="button" class="ref-x" id="refRemove" title="移除图片" aria-label="移除图片" hidden><svg><use href="#i-close"/></svg></button>
+            <button type="button" class="ref-paint" id="refPaint" hidden><svg><use href="#i-brush"/></svg><span id="refPaintText">涂抹区域</span></button>
+          </div>
+          <textarea id="prompt" rows="1" maxlength="4000" spellcheck="false"
+                    placeholder="描述你想要的画面…"></textarea>
+        </div>
+
+        <div class="composer-bar">
+          <div class="tools" id="tools">
+            <div class="pill-wrap" id="aspectWrap">
+              <button type="button" class="pill" id="aspectBtn" aria-haspopup="menu" aria-expanded="false" title="画幅">
+                <span class="ratio-icon" id="aspectIcon" aria-hidden="true"></span>
+                <span id="aspectLabel">1:1</span>
+                <svg class="chev"><use href="#i-chevron"/></svg>
+              </button>
+              <div class="popover menu" id="aspectMenu" role="menu" hidden></div>
+            </div>
+
+            <label class="pill slider-pill" id="denoisePill" hidden>
+              <span class="slider-end" id="denoiseLo">贴近原图</span>
+              <input type="range" id="denoise" min="0.35" max="0.9" step="0.01" value="0.65">
+              <span class="slider-end" id="denoiseHi">大胆改变</span>
+            </label>
+
+            <div class="pill-wrap">
+              <button type="button" class="pill" id="styleBtn" aria-haspopup="menu" aria-expanded="false" title="风格">
+                <span class="swatch" id="styleSwatch" aria-hidden="true"></span>
+                <span id="styleLabel">自由风格</span>
+                <svg class="chev"><use href="#i-chevron"/></svg>
+              </button>
+              <div class="popover menu style-menu" id="styleMenu" role="menu" hidden></div>
+            </div>
+
+            <div class="pill count-pill" id="countPill" role="radiogroup" aria-label="张数">
+              <span class="pill-key">张数</span>
+            </div>
+
+            <button type="button" class="pill smart-pill" id="smartBtn" role="switch" aria-checked="true"
+                    title="用本地视觉模型把中文理解成精准的画面描述（完全离线）">
+              <svg class="smart-icon"><use href="#i-sparkle"/></svg>
+              <span>智能理解</span>
+              <span class="switch" aria-hidden="true"></span>
+            </button>
           </div>
 
-          <label class="tool slider-pill" id="denoisePill" hidden title="贴近原图 ↔ 自由发挥">
-            <span class="slider-end">贴近原图</span>
-            <input type="range" id="denoise" min="0.35" max="0.9" step="0.01" value="0.65" aria-label="贴近原图到自由发挥">
-            <span class="slider-end">自由发挥</span>
-          </label>
+          <div class="actions">
+            <button type="button" class="stop-btn" id="stopBtn" hidden title="停止全部任务">
+              <svg><use href="#i-stop"/></svg><span>停止</span>
+            </button>
+            <button type="submit" class="seal-btn" id="genBtn">
+              <span id="genLabel">生成</span>
+            </button>
+          </div>
         </div>
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
+      </form>
+    </div>
+  </div>
 
-        <button type="submit" class="gen-btn" id="genBtn">
-          <svg class="gen-icon" id="genIcon"><use href="#i-send"/></svg>
-          <span id="genLabel">生成</span>
-        </button>
+  <!-- 作品集 -->
+  <div class="album" id="album" hidden role="dialog" aria-modal="true" aria-labelledby="albumTitle">
+    <div class="album-sheet">
+      <header class="album-head">
+        <div class="album-title-wrap">
+          <h2 class="album-title" id="albumTitle">作品集</h2>
+          <span class="album-stats" id="albumStats"></span>
+        </div>
+        <div class="album-filters" id="albumFilters" role="tablist">
+          <button type="button" class="chip" data-filter="all" aria-selected="true">全部</button>
+          <button type="button" class="chip" data-filter="favorite" aria-selected="false">收藏</button>
+          <button type="button" class="chip" data-filter="txt2img" aria-selected="false">创作</button>
+          <button type="button" class="chip" data-filter="img2img" aria-selected="false">改图</button>
+          <button type="button" class="chip" data-filter="inpaint" aria-selected="false">局部重绘</button>
+        </div>
+        <label class="album-search">
+          <svg><use href="#i-search"/></svg>
+          <input type="search" id="albumSearch" placeholder="搜索描述…" maxlength="200">
+        </label>
+        <button type="button" class="icon-btn" id="albumClose" title="关闭（Esc）" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <div class="album-body" id="albumBody">
+        <div class="album-grid" id="albumGrid" role="list"></div>
+        <p class="album-empty" id="albumEmpty" hidden></p>
+        <div class="album-more" id="albumMore" hidden><span class="ink-dots"><i></i><i></i><i></i></span></div>
       </div>
-      <input type="file" id="fileInput" accept="image/*" hidden>
-    </form>
+    </div>
+  </div>
+
+  <!-- 大图 -->
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="查看大图">
+    <button type="button" class="icon-btn lb-close" data-lb="close" title="关闭（Esc）" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+    <button type="button" class="lb-nav prev" data-lb="prev" aria-label="上一张"><svg><use href="#i-left"/></svg></button>
+    <figure class="lb-figure"><img id="lbImg" alt="" draggable="false"></figure>
+    <button type="button" class="lb-nav next" data-lb="next" aria-label="下一张"><svg><use href="#i-right"/></svg></button>
+    <p class="lb-caption" id="lbCaption"></p>
+  </div>
+
+  <!-- 局部重绘：涂抹 -->
+  <div class="painter" id="painter" hidden role="dialog" aria-modal="true" aria-labelledby="painterTitle">
+    <header class="painter-bar">
+      <div class="painter-title">
+        <h2 id="painterTitle">涂抹需要重画的地方</h2>
+        <p>没涂到的部分会与原图保持一模一样。</p>
+      </div>
+      <div class="painter-tools">
+        <div class="seg" role="radiogroup" aria-label="工具">
+          <button type="button" class="seg-btn" id="pBrush" role="radio" aria-checked="true" title="画笔（B）"><svg><use href="#i-brush"/></svg><span>画笔</span></button>
+          <button type="button" class="seg-btn" id="pEraser" role="radio" aria-checked="false" title="橡皮（E）"><svg><use href="#i-eraser"/></svg><span>橡皮</span></button>
+        </div>
+        <label class="p-size" title="笔刷大小（[ 和 ] 调整）">
+          <span class="p-size-dot" id="pSizeDot" aria-hidden="true"></span>
+          <input type="range" id="pSize" min="4" max="100" value="34" aria-label="笔刷大小">
+        </label>
+        <span class="p-sep" aria-hidden="true"></span>
+        <button type="button" class="icon-btn" id="pUndo" title="撤销（Ctrl+Z）" aria-label="撤销"><svg><use href="#i-undo"/></svg></button>
+        <button type="button" class="icon-btn" id="pRedo" title="重做（Ctrl+Shift+Z）" aria-label="重做"><svg><use href="#i-redo"/></svg></button>
+        <button type="button" class="icon-btn" id="pInvert" title="反选" aria-label="反选"><svg><use href="#i-invert"/></svg></button>
+        <button type="button" class="icon-btn" id="pClear" title="清空" aria-label="清空"><svg><use href="#i-trash"/></svg></button>
+      </div>
+      <div class="painter-actions">
+        <span class="p-coverage" id="pCoverage"></span>
+        <button type="button" class="text-btn" id="pCancel">取消</button>
+        <button type="button" class="seal-btn small" id="pDone">完成</button>
+      </div>
+    </header>
+    <div class="painter-stage" id="pStage">
+      <div class="painter-canvas" id="pCanvasWrap">
+        <img id="pImg" alt="" draggable="false">
+        <canvas id="pCanvas"></canvas>
+        <div class="p-cursor" id="pCursor" aria-hidden="true"></div>
+      </div>
+    </div>
   </div>
 
   <div class="drop-overlay" id="dropOverlay" hidden>
     <div class="drop-card">
       <svg><use href="#i-image"/></svg>
-      <span>松开鼠标，添加为参考图</span>
-    </div>
-  </div>
-
-  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="查看大图">
-    <div class="lb-top">
-      <div class="lb-actions">
-        <button type="button" class="icon-btn" data-lb="save" title="保存原图" aria-label="保存原图"><svg><use href="#i-download"/></svg></button>
-        <button type="button" class="icon-btn" data-lb="reuse" title="复用提示词" aria-label="复用提示词"><svg><use href="#i-reuse"/></svg></button>
-        <button type="button" class="icon-btn danger" data-lb="delete" title="删除记录" aria-label="删除记录"><svg><use href="#i-trash"/></svg></button>
-        <span class="lb-sep"></span>
-        <button type="button" class="icon-btn" data-lb="close" title="关闭（Esc）" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
-      </div>
-    </div>
-    <button type="button" class="lb-nav prev" data-lb="prev" aria-label="上一张"><svg><use href="#i-left"/></svg></button>
-    <figure class="lb-figure">
-      <img id="lbImg" alt="" draggable="false">
-    </figure>
-    <button type="button" class="lb-nav next" data-lb="next" aria-label="下一张"><svg><use href="#i-right"/></svg></button>
-    <div class="lb-caption">
-      <p id="lbText"></p>
-      <span id="lbMeta"></span>
+      <span>松开鼠标，用这张图片来修改</span>
     </div>
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
+  <script src="/static/painter.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -82,8 +82,8 @@ class Txt2ImgTest(LinkIntegrityMixin, unittest.TestCase):
         self.assertEqual(sampler["model"], [unet_id, 0])
         self.assertEqual(sampler["latent_image"], [latent_id, 0])
         self.assertEqual(sampler["seed"], 42)
-        self.assertEqual(sampler["steps"], 25)
-        self.assertEqual(sampler["cfg"], 4.0)
+        self.assertEqual(sampler["steps"], 28)
+        self.assertEqual(sampler["cfg"], 3.5)
         self.assertEqual(sampler["sampler_name"], "euler")
         self.assertEqual(sampler["scheduler"], "beta")
         self.assertEqual(sampler["denoise"], 1.0)
@@ -143,7 +143,7 @@ class Img2ImgTest(LinkIntegrityMixin, unittest.TestCase):
     def test_denoise_from_slider(self) -> None:
         _, sampler = single(self.graph, "KSampler")
         self.assertEqual(sampler["denoise"], 0.5)
-        self.assertEqual(sampler["steps"], 25)
+        self.assertEqual(sampler["steps"], 28)
         self.assertEqual(sampler["seed"], 7)
 
     def test_denoise_is_clamped(self) -> None:
@@ -161,14 +161,137 @@ class Img2ImgTest(LinkIntegrityMixin, unittest.TestCase):
                              defaults=CONFIG.defaults)
 
 
+class InpaintTest(LinkIntegrityMixin, unittest.TestCase):
+    def setUp(self) -> None:
+        self.graph = wf.build_inpaint("a full moon", image_name="ref.png", mask_name="mask.png",
+                                      denoise=0.85, models=CONFIG.models, defaults=CONFIG.defaults,
+                                      seed=9)
+
+    def test_node_classes(self) -> None:
+        classes = by_class(self.graph)
+        self.assertEqual(sorted(classes), sorted([
+            "UnetLoaderGGUF", "CLIPLoaderGGUF", "VAELoader", "CLIPTextEncode", "LoadImage",
+            "ImageScaleToTotalPixels", "VAEEncode", "ImageToMask", "SetLatentNoiseMask",
+            "KSampler", "VAEDecode", "ImageCompositeMasked", "SaveImage"]))
+        self.assertEqual(len(classes["LoadImage"]), 2)
+        self.assertEqual(len(classes["ImageScaleToTotalPixels"]), 2)
+
+    def test_mask_is_scaled_exactly_like_the_image(self) -> None:
+        image_scale = self.graph[wf.SCALE]["inputs"]
+        mask_scale = self.graph[wf.MASK_SCALE]["inputs"]
+        self.assertEqual(self.graph[wf.LOAD_IMAGE]["inputs"], {"image": "ref.png"})
+        self.assertEqual(self.graph[wf.MASK_LOAD]["inputs"], {"image": "mask.png"})
+        self.assertEqual(image_scale["image"], [wf.LOAD_IMAGE, 0])
+        self.assertEqual(mask_scale["image"], [wf.MASK_LOAD, 0])
+        self.assertEqual((image_scale["upscale_method"], image_scale["megapixels"],
+                          image_scale["resolution_steps"]), ("lanczos", 1.0, 16))
+        # 同样的总像素与步长 → 同样的输出尺寸；最近邻保证遮罩边界不被插值
+        self.assertEqual((mask_scale["upscale_method"], mask_scale["megapixels"],
+                          mask_scale["resolution_steps"]), ("nearest-exact", 1.0, 16))
+        self.assertEqual(self.graph[wf.MASK_CONVERT],
+                         {"class_type": "ImageToMask",
+                          "inputs": {"image": [wf.MASK_SCALE, 0], "channel": "red"}})
+
+    def test_latent_noise_mask_into_sampler(self) -> None:
+        encode = self.graph[wf.ENCODE]["inputs"]
+        self.assertEqual(encode["pixels"], [wf.SCALE, 0])
+        noise = self.graph[wf.NOISE_MASK]["inputs"]
+        self.assertEqual(noise, {"samples": [wf.ENCODE, 0], "mask": [wf.MASK_CONVERT, 0]})
+        sampler = self.graph[wf.SAMPLER]["inputs"]
+        self.assertEqual(sampler["latent_image"], [wf.NOISE_MASK, 0])
+        self.assertEqual((sampler["denoise"], sampler["seed"], sampler["steps"]), (0.85, 9, 28))
+
+    def test_unpainted_pixels_come_from_the_original(self) -> None:
+        composite = self.graph[wf.COMPOSITE]
+        self.assertEqual(composite["class_type"], "ImageCompositeMasked")
+        self.assertEqual(composite["inputs"], {
+            "destination": [wf.SCALE, 0], "source": [wf.DECODE, 0], "x": 0, "y": 0,
+            "resize_source": False, "mask": [wf.MASK_CONVERT, 0]})
+        self.assertEqual(self.graph[wf.SAVE]["inputs"]["images"], [wf.COMPOSITE, 0])
+
+    def test_denoise_clamped_to_inpaint_range(self) -> None:
+        for given, expected in ((0.1, 0.5), (3, 1.0), (0.7, 0.7)):
+            graph = wf.build_inpaint("x", image_name="a.png", mask_name="m.png", denoise=given,
+                                     models=CONFIG.models, defaults=CONFIG.defaults, seed=1)
+            self.assertEqual(graph[wf.SAMPLER]["inputs"]["denoise"], expected)
+
+    def test_links_and_json(self) -> None:
+        self.assert_links_valid(self.graph)
+
+    def test_requires_names(self) -> None:
+        for image, mask in (("", "m.png"), ("a.png", "")):
+            with self.assertRaises(ValueError):
+                wf.build_inpaint("x", image_name=image, mask_name=mask, denoise=0.9,
+                                 models=CONFIG.models, defaults=CONFIG.defaults)
+
+
+class StageLabelTest(unittest.TestCase):
+    def test_rewrite_stages_fit_in_share(self) -> None:
+        stages = (wf.STAGE_FREE_VRAM, wf.STAGE_VLM_START, wf.STAGE_VLM_THINK,
+                  wf.STAGE_VLM_THINK_IMAGE, wf.STAGE_VLM_STOP)
+        for stage in stages:
+            self.assertLessEqual(stage.end, wf.REWRITE_SHARE)
+            self.assertLessEqual(stage.start, stage.end)
+        self.assertEqual(wf.STAGE_VLM_STOP.end, wf.REWRITE_SHARE)
+        labels = [s.label for s in stages] + [wf.STAGE_WAIT_ENGINE.label]
+        for label in labels:  # 阶段文案只用中文描述，不出现技术名词
+            self.assertFalse(any(ch.isascii() and ch.isalpha() for ch in label), label)
+
+
 class OptionsTest(unittest.TestCase):
     def test_aspect_presets(self) -> None:
         self.assertEqual([(p.key, p.width, p.height) for p in wf.ASPECT_PRESETS.values()],
-                         [("1:1", 1024, 1024), ("2:3", 832, 1216), ("3:2", 1216, 832)])
+                         [("1:1", 1024, 1024), ("3:4", 896, 1152), ("2:3", 832, 1216),
+                          ("9:16", 768, 1344), ("4:3", 1152, 896), ("3:2", 1216, 832),
+                          ("16:9", 1344, 768)])
+        for preset in wf.ASPECT_PRESETS.values():
+            # 约 1MP、边长为 16 的倍数，且比例与名称相符
+            self.assertEqual((preset.width % 16, preset.height % 16), (0, 0))
+            self.assertLess(abs(preset.width * preset.height / 1024 ** 2 - 1), 0.04)
+            a, b = (int(v) for v in preset.key.split(":"))
+            self.assertLess(abs(preset.width / preset.height / (a / b) - 1), 0.04)
+            self.assertIn(preset.key, preset.label)
         self.assertEqual(wf.get_aspect(None).key, "1:1")
         self.assertEqual(wf.get_aspect(" 3:2 ").width, 1216)
         with self.assertRaises(ValueError):
-            wf.get_aspect("16:9")
+            wf.get_aspect("21:9")
+
+    def test_style_presets(self) -> None:
+        self.assertEqual(list(wf.STYLE_PRESETS),
+                         ["none", "photo", "cinematic", "anime", "watercolor", "oil", "ink",
+                          "render3d", "sketch"])
+        self.assertEqual(wf.get_style(None).key, "none")
+        self.assertEqual(wf.get_style("").key, "none")
+        with self.assertRaises(ValueError):
+            wf.get_style("vaporwave")
+        for preset in wf.STYLE_PRESETS.values():
+            self.assertTrue(preset.label)
+            self.assertRegex(preset.swatch, r"^#[0-9a-f]{6}$")
+            self.assertEqual(set(preset.to_dict()), {"key", "label", "swatch"})  # 后缀不下发前端
+            if preset.key != "none":
+                self.assertTrue(preset.suffix.isascii() and preset.suffix)
+
+    def test_compose_prompt(self) -> None:
+        self.assertEqual(wf.compose_prompt("a fox", "none"), "a fox")
+        self.assertEqual(wf.compose_prompt("a fox", None), "a fox")
+        suffix = wf.STYLE_PRESETS["ink"].suffix
+        self.assertEqual(wf.compose_prompt("a fox", "ink"), f"a fox, {suffix}")
+        self.assertEqual(wf.compose_prompt("a fox.  ", "ink"), f"a fox, {suffix}")
+        self.assertEqual(wf.compose_prompt("", "ink"), suffix)
+
+    def test_scaled_size_matches_comfyui(self) -> None:
+        from tests.fake_comfyui import comfy_scaled_size
+        for w, h in ((48, 32), (300, 200), (1200, 800), (4032, 3024), (100, 160), (1024, 1024),
+                     (777, 333)):
+            self.assertEqual(wf.scaled_size(w, h), comfy_scaled_size(w, h, 1.0, 16), (w, h))
+        self.assertEqual(wf.scaled_size(1024, 1024), (1024, 1024))
+
+    def test_clamp_denoise_inpaint_range(self) -> None:
+        self.assertEqual(wf.clamp_denoise(None, "inpaint"), 0.9)
+        self.assertEqual(wf.clamp_denoise(0.2, "inpaint"), 0.5)
+        self.assertEqual(wf.clamp_denoise(1.5, "inpaint"), 1.0)
+        self.assertEqual(wf.clamp_denoise("0.75", "inpaint"), 0.75)
+        self.assertEqual(wf.DENOISE_RANGES["inpaint"], (0.5, 1.0, 0.9))
 
     def test_clamp_denoise(self) -> None:
         self.assertEqual(wf.clamp_denoise(None), 0.65)
@@ -209,6 +332,8 @@ class ProgressMappingTest(unittest.TestCase):
                              height=1024, seed=1),
             wf.build_img2img("x", image_name="a.png", denoise=0.6, models=CONFIG.models,
                              defaults=CONFIG.defaults, seed=1),
+            wf.build_inpaint("x", image_name="a.png", mask_name="m.png", denoise=0.9,
+                             models=CONFIG.models, defaults=CONFIG.defaults, seed=1),
         ):
             for node_id in graph:
                 self.assertIsNotNone(wf.stage_for_node(node_id), node_id)

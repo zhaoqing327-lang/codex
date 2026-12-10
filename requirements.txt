@@ -1,5 +1,5 @@
-# ChromaStudio 只需要 aiohttp（ComfyUI 的虚拟环境已自带，无需额外安装）。
+# ChromaStudio 只需要 aiohttp 与 Pillow（ComfyUI 的虚拟环境均已自带，无需额外安装）。
 # 仅当你想用其他 Python 运行时才需要：pip install -r requirements.txt
 aiohttp>=3.9
-# 可选：生成历史缩略图（ComfyUI 环境同样自带 Pillow；缺失时画廊直接使用原图）
-Pillow>=9.0
+# 参考图规范化、局部重绘遮罩对齐、本地理解引擎看图、作品缩略图
+Pillow>=9.1

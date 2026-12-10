@@ -12,10 +12,21 @@
     "vae": "ae.safetensors"
   },
   "defaults": {
-    "steps": 25,
-    "cfg": 4.0,
+    "steps": 28,
+    "cfg": 3.5,
     "sampler_name": "euler",
     "scheduler": "beta",
-    "negative_prompt": "low quality, blurry, worst quality, watermark, text, deformed, bad anatomy"
+    "negative_prompt": "low quality, ugly, unfinished, out of focus, deformed, disfigure, blurry, smudged, restricted palette, flat colors, bad anatomy, extra limbs, poorly drawn hands, worst quality, watermark, text"
+  },
+  "vlm": {
+    "enabled": true,
+    "url": "http://127.0.0.1:8189",
+    "server_bin": "Z:/ChromaStudio/vlm/bin/llama-server.exe",
+    "model": "Z:/ChromaStudio/vlm/models/Huihui-Qwen3-VL-4B-Instruct-abliterated-Q5_K_M.gguf",
+    "mmproj": "Z:/ChromaStudio/vlm/models/mmproj-F16.gguf",
+    "gpu_layers": 99,
+    "ctx_size": 4096,
+    "extra_args": [],
+    "startup_timeout": 180
   }
 }

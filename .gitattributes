@@ -1,2 +1,5 @@
 # Windows 启动脚本保持 CRLF 原样存储，不做换行转换
 *.bat -text
+# 图标与图片按二进制处理
+*.ico binary
+*.png binary

@@ -1,40 +1,34 @@
-# ChromaStudio 交接文档
+# ChromaStudio 交接文档（v2.0）
 
 > 更新日期：2026-12-10
-> 仓库：`zhaoqing327-lang/codex`，分支：`claude/quirky-feynman-ysim3b`
-> 功能提交：`4caa845 feat(chromastudio): add minimal local AI image studio on top of ComfyUI`（本文档随后单独提交）
+> 仓库：`zhaoqing327-lang/codex`，分支：`claude/elegant-dijkstra-wospg7`（基于 v1 分支 `claude/quirky-feynman-ysim3b` 的 `d43dedb` 继续开发）
+> 版本：`chromastudio.__version__ = "2.0.0"`
 
 ---
 
-## 1. 任务背景与需求摘要
+## 1. 本轮需求摘要
 
-在仓库根目录开发一个极简、现代、全中文的本地 AI 生图前端 **ChromaStudio**，底层直接调用本机 ComfyUI API，拉取到 Windows 本地后一键运行。
+把 v1（深色极简 Web 前端 + `launch.bat`）全面升级为**统一的本地桌面应用**：
 
-### 1.1 目标环境
-- Windows 11 x64，RTX 3060 6GB 显存，16GB 内存
-- 本机已装 ComfyUI（Python 3.13 + PyTorch CUDA + `ComfyUI-GGUF` 节点）与 Chroma1-HD 模型
-- **应用不得下载任何模型、不得重装 PyTorch**
-
-### 1.2 界面要求（最高优先级）
-- 参考豆包 / Midjourney Web / Linear 深色审美；主界面**不出现**节点、模型路径、VAE、CLIP、CFG、采样器、种子等专业术语
-- 只有两部分：
-  - 上方：高清大图预览 + 简洁历史画廊（查看大图、保存原图、删除记录、一键复用提示词）
-  - 底部悬浮输入栏：「上传参考图」（拖拽 / Ctrl+V / 点击，缩略图带 `×`）、一句话输入框（Enter 发送、Shift+Enter 换行、中英文）、「生成」按钮（生成中变「停止」→ `/interrupt`，实时进度条与百分比）
-- 只保留 2 个快捷胶囊：
-  - 画幅：`1:1 (1024×1024)` / `竖图 2:3 (832×1216)` / `横图 3:2 (1216×832)`，仅文生图生效，上传参考图后跟随参考图比例
-  - 仅有参考图时显示「贴近原图 ↔ 自由发挥」滑块 → `denoise`，默认 0.65，范围 0.35 ~ 0.90
-
-### 1.3 ComfyUI API 契约（严格执行）
-- 后端代理到 `comfyui_url`；WebSocket `ws://.../ws?clientId=...` 监听 `progress` / `executing` / `executed` / `execution_error`，向前端推送进度（本项目用 SSE）
-- 完成后经 `/history/{prompt_id}` + `/view?filename=&subfolder=&type=output` 取图缓存；历史（提示词、时间、是否参考图、图片文件名）持久化到 SQLite
-- **文生图**：`UnetLoaderGGUF(unet_name)` / `CLIPLoaderGGUF(clip_name, type=chroma)` / `VAELoader(vae_name)` → `CLIPTextEncode`（正向输入 + 固定负向）→ `EmptySD3LatentImage(width, height, batch_size=1)` → `KSampler(随机 seed, 25 步, cfg 4.0, euler, beta, denoise 1.0)` → `VAEDecode` → `SaveImage(filename_prefix="ChromaStudio")`
-- **图生图**：先 `POST /upload/image` 取 `name`；`LoadImage(image=name)` → `ImageScaleToTotalPixels(lanczos, megapixels 1.0, resolution_steps 16)`（必须保留，防 6GB OOM）→ `VAEEncode` 替代 `EmptySD3LatentImage`；`KSampler.denoise` = 滑块值
-
-### 1.4 交付要求
-- Python 后端（优先复用 ComfyUI 虚拟环境的 aiohttp），零构建原生 HTML/CSS/JS 前端
-- `config.example.json`（`config.json` 被 `.gitignore` 忽略）
-- `start.py` + ASCII/CRLF 的 `launch.bat`：必要时后台拉起 ComfyUI 并等待就绪 → 启动 `127.0.0.1:7860` → 返回 200 后 `msedge --app=...` 打开 → 退出时优雅关闭自己拉起的 ComfyUI
-- 单元测试（Prompt JSON、配置加载、接口错误处理）+ 中文 README
+1. **纸面工作室界面**：暖象牙 / 冷压艺术纸质感，纯 CSS + 内联 SVG `feTurbulence` 噪点，零外部资源、
+   断网可用；炭黑墨色文字、极细暖灰压印边框、低饱和点缀（朱砂 / 赭石 / 靛青），作品像装裱在纸上。
+   **体验红线**：主界面不得出现 ComfyUI 节点、连线、CFG、采样器、种子、模型路径等专业杂项。
+2. **统一桌面应用、零黑框、单窗口**：`app_launcher.pyw` + `.ico` + 桌面快捷方式安装脚本；
+   `pythonw.exe` + `CREATE_NO_WINDOW`；1～2 秒内以
+   `msedge --app=http://127.0.0.1:7860 --user-data-dir=./data/edge_profile --no-first-run --no-default-browser-check`
+   打开窗口并显示纸面加载态；点 × 时优雅关闭 start/ComfyUI/本地 VLM（Windows 作业对象
+   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 兜底），释放全部显存。
+3. **自主设计的功能**：参考 Midjourney Web、即梦 / 豆包、Krea、Firefly：创作模式、作品集、前后对比、
+   画幅 / 风格快捷控件、遮罩涂抹；中文为核心；极简局部重绘画笔（未涂抹区域与原图逐像素一致）；
+   批量生成必须严格串行排队、可随时停止。
+4. **100% 本地离线 VLM 中文改写**：llama.cpp b13145 Vulkan `llama-server` + Qwen3-VL-4B（Q5_K_M）+
+   `mmproj-F16`；**绝不让 VLM 与 ComfyUI 同时常驻显存**：`/free` → 无窗口启动 → `/health` 200 →
+   chat → 立即关闭并等待彻底退出 → 再提交生图；批量只改写一次。有参考图时发送 ≤768 JPEG +
+   中文指令，返回修改后整张图的完整英文描述；SQLite 同时存 `prompt` 与 `resolved_prompt`。
+5. **ComfyUI 固定参数**：Chroma1-HD Q5_K_M / T5 XXL Q5_K_M（`chroma`）/ `ae.safetensors`；
+   28 步、cfg 3.5、euler、beta；新负向词；保留 `ImageScaleToTotalPixels(lanczos, 1.0, 16)`；
+   局部重绘遮罩 100% 像素对齐（`VAEEncode` + `SetLatentNoiseMask`）。
+6. **工程**：后端只用 aiohttp + Pillow + 标准库，前端原生零构建；补全单元测试并 100% 通过。
 
 ---
 
@@ -42,194 +36,137 @@
 
 | 项目 | 状态 |
 |---|---|
-| 后端（配置、Prompt 拼装、ComfyUI 客户端、任务编排、历史、Web 服务） | 已完成 |
-| 前端（深色极简 UI，全部交互） | 已完成 |
-| 启动器 `start.py` / `launch.bat` | 已完成 |
-| 单元 + 端到端测试（88 个） | 全部通过 |
-| README.md（中文） | 已完成 |
-| 推送到远端分支 | 已完成 |
+| 纸面质感界面重写（`web/index.html` / `styles.css` / `app.js` / `painter.js`） | 已完成 |
+| 桌面应用：`app_launcher.pyw`、`install_shortcut.bat`、图标、作业对象、关闭窗口即退出 | 已完成 |
+| 三种创作模式、批量串行队列、停止、作品集、对比、收藏、搜索 | 已完成 |
+| 局部重绘（画笔 + 遮罩对齐 + 合成保证遮罩外像素不变） | 已完成 |
+| 本地 VLM 按需启停与改写（显存铁律） | 已完成 |
+| 固定参数与 `vlm` 配置段 | 已完成 |
+| 测试：231 个，全部通过（Linux，Python 3.13 与 3.11 均验证） | 已完成 |
+| README.md 与本交接文档 | 已完成 |
 | Windows 真机验收 | **待用户本地完成**（见第 8 节） |
 
-所有需求均已实现，未删减。额外增加的内容见第 7 节。
-
 ---
 
-## 3. 文件结构
+## 3. 文件结构（ChromaStudio 部分）
 
 ```
-仓库根目录
-├── launch.bat              Windows 一键启动（纯 ASCII + CRLF）
-├── start.py                启动器（仅标准库）
-├── config.example.json     配置模板（路径用正斜杠）
-├── requirements.txt        aiohttp>=3.9、Pillow>=9.0（ComfyUI 环境自带）
-├── README.md               中文使用说明
-├── .gitignore              忽略 config.json、data/、logs/、__pycache__ 等
-├── .gitattributes          *.bat -text（保证 CRLF 原样存储）
+├── app_launcher.pyw        桌面入口（pythonw，无黑框）→ chromastudio.app.run(gui=True)
+├── install_shortcut.bat    桌面 / 开始菜单快捷方式（ASCII + CRLF）→ python -m chromastudio.shortcut
+├── launch.bat / start.py   控制台调试入口 → chromastudio.app.run(gui=False)
+├── config.example.json     含 vlm 段的配置模板
+├── assets/                 chromastudio.ico（16～256 多尺寸）、chromastudio-512.png
+├── tools/make_icon.py      用 Pillow 重新生成图标（纸底 + 墨色圆相 + 朱砂印）
 ├── chromastudio/
-│   ├── __init__.py         版本 1.0.0
-│   ├── __main__.py         python -m chromastudio：只启动 Web 服务
-│   ├── config.py           配置加载与校验（标准库）
-│   ├── workflow.py         Prompt JSON 拼装、画幅预设、进度阶段映射（标准库）
-│   ├── errors.py           ComfyUI 错误 → 中文提示（标准库）
-│   ├── comfy.py            ComfyUI HTTP / WebSocket 客户端（aiohttp）
-│   ├── studio.py           任务编排、事件分发、历史读写
-│   ├── history.py          SQLite 历史记录
-│   ├── server.py           aiohttp Web 服务：静态页、REST、SSE
-│   └── launcher.py         ComfyUI 进程管理、端口探测、Edge 窗口（标准库）
-├── web/
-│   ├── index.html          页面结构 + 内联 SVG 图标
-│   ├── styles.css          深色主题样式
-│   ├── app.js              前端逻辑（原生 JS，IIFE）
-│   └── favicon.svg
-├── tests/
-│   ├── fake_comfyui.py     假 ComfyUI 服务器（测试 + 无 GPU 演示）
-│   ├── test_workflow.py    Prompt JSON（19）
-│   ├── test_config.py      配置（14）
-│   ├── test_errors.py      错误翻译（7）
-│   ├── test_history.py     SQLite（4）
-│   ├── test_launcher.py    启动器 / launch.bat（17）
-│   └── test_server.py      端到端接口（27）
-└── docs/ChromaStudio-交接文档.md   本文档
+│   ├── app.py              启动主流程（标准库导入阶段）
+│   ├── procutil.py         无黑框标志、KILL_ON_JOB_CLOSE、优雅结束、端口等待
+│   ├── launcher.py         ComfyUI 子进程、HTTP 探测、Edge 应用窗口
+│   ├── engine.py           绘画引擎托管（后台启动 / 状态 / 重启）
+│   ├── lifecycle.py        关闭窗口即退出
+│   ├── shortcut.py         快捷方式（PowerShell -EncodedCommand，中文路径安全）
+│   ├── config.py           配置（新增 VLMConfig）
+│   ├── workflow.py         txt2img / img2img / inpaint 图、7 画幅、9 风格、阶段进度
+│   ├── imaging.py          参考图规范化、遮罩对齐、VLM JPEG、方位描述、缩略图
+│   ├── vlm.py              VLMServer：availability / start / chat / rewrite / stop、clean_output
+│   ├── comfy.py            ComfyUI 客户端（新增 free、object_info、torch_vram_reserved）
+│   ├── studio.py           Task/Run 串行队列、显存铁律编排、预检、变体
+│   ├── history.py          SQLite v2（自动从 v1 升级）
+│   ├── errors.py           ComfyUI 错误中文化
+│   └── server.py           REST + SSE
+├── web/                    index.html、styles.css、app.js、painter.js、favicon.svg、icon-256.png
+└── tests/                  fake_comfyui.py、fake_llama.py 与 11 个测试模块
 ```
-
-运行时生成（已忽略）：`data/history.sqlite3`、`data/images/`、`data/thumbs/`、`data/refs/`、`logs/comfyui.log`。
-
-仓库中的 `fish-taste/`、`reference/`、`README-前端开发指导（给ClaudeCode）.md` 属于另一个项目，**未作任何修改**。
 
 ---
 
-## 4. 架构与实现细节
+## 4. 架构与实现要点
 
-```
-浏览器 (web/) ──REST + SSE──▶ ChromaStudio (aiohttp) ──HTTP + WebSocket──▶ ComfyUI
-```
+### 4.1 启动与退出（`app.py` / `procutil.py` / `launcher.py` / `lifecycle.py`）
+1. 读取配置；缺 aiohttp 时改用 `comfyui_python`（桌面模式换成同目录 `pythonw.exe`）重新运行并退出自身。
+2. 已有实例在运行 → 只打开窗口后退出。
+3. `enable_kill_on_close()`：把**启动器自身**放进 `KILL_ON_JOB_CLOSE | BREAKAWAY_OK` 作业，之后创建的
+   ComfyUI、llama-server 自动继承；启动器以任何方式结束，系统都会结束它们。加入失败时退化为给每个子进程
+   单独建作业。
+4. 界面服务开始监听后**立即**打开 Edge 窗口（`CREATE_BREAKAWAY_FROM_JOB`，窗口不随作业被杀），
+   ComfyUI 在后台启动（`Engine`），页面显示“画室准备中”与已用时间、失败原因、日志末尾、重启按钮。
+5. 关闭判定（`Lifecycle`）：
+   - Edge 窗口进程退出（独立配置目录下它就是窗口的浏览器主进程）→ 立即退出；
+   - 兜底：所有 SSE 连接断开 15 秒，或收到 `/api/bye` 信标后 4 秒；刷新页面会重连，不会误判；
+   - 窗口进程 4 秒内就退出视为“交给了已运行的 Edge 实例”，改由页面连接判断。
+6. 退出顺序（`server._on_cleanup`）：取消排队任务、中断自己的当前任务 → 关闭 VLM → 关闭自己拉起的
+   ComfyUI（先 Ctrl+Break 等待 8 秒，再 terminate / kill）。
 
-### 4.1 配置 `chromastudio/config.py`
-- 查找顺序：显式路径 → 环境变量 `CHROMASTUDIO_CONFIG` → 根目录 `config.json` → 内置默认值
-- 用户配置与默认值深度合并，只写需要改的字段即可
-- 字段：`comfyui_url`、`comfyui_dir`、`comfyui_python`、`comfyui_extra_args`（新增）、`app_host`、`app_port`、`models{unet, clip, clip_type, vae}`、`defaults{steps, cfg, sampler_name, scheduler, negative_prompt}`
-- 校验错误汇总后一次性抛出 `ConfigError`（中文）；JSON 语法错误给出行列号
-- 友好提示：Windows 路径单反斜杠（`Invalid \escape`）、末尾多余逗号、路径中被 JSON 转义的 `\n` `\t` 等
-- 兼容记事本的 UTF-8 BOM；路径支持 `~` 和环境变量展开
+### 4.2 任务编排与显存铁律（`studio.py`）
+- 每次「生成」= 一个 Task（1～4 张），全局串行；队列上限 8；可停止单个任务或全部。
+- 处理流程：等待引擎就绪 →（需要时）改写 → 拼最终提示词（英文描述 + 风格后缀）→ 上传参考图 / 遮罩 →
+  逐张提交（每张随机种子）。
+- 改写（`_rewrite`）：`POST /free` → 轮询 `/system_stats` 等显存回落 → `vlm.start()`（等 `/health` 200）→
+  `vlm.rewrite()` → `finally: vlm.stop()`（`asyncio.shield`，即使任务被停止也会关闭并等待进程退出、
+  端口释放）。每次 `queue_prompt` 前再调用一次 `_ensure_vlm_stopped()` 作为最后保险。
+- 批量生成只改写一次；「再来一张」复用记录里的 `resolved_prompt`，不再启动 VLM。
+- VLM 未配置 / 文件缺失 → 不改写，直接用原文；运行时改写失败 → 任务失败并提示可关闭「智能理解」。
+- ComfyUI 过旧不支持 `/free` → 拒绝启动 VLM（防止显存同时占用），提示更新或关闭「智能理解」。
 
-### 4.2 Prompt 拼装 `chromastudio/workflow.py`
-- 节点编号固定为数字字符串：`1` UNet、`2` CLIP、`3` VAE、`4` 正向、`5` 负向、`6` EmptySD3LatentImage、`7` KSampler、`8` VAEDecode、`9` SaveImage、`10` LoadImage、`11` ImageScaleToTotalPixels、`12` VAEEncode
-- `build_txt2img()` / `build_img2img()` 严格按第 1.3 节契约拼装
-- `clamp_denoise()`：空值 → 0.65，限制在 [0.35, 0.90]，拒绝 NaN / Inf / 布尔 / 非数字
-- seed：`SystemRandom` 取 `0 ~ 2^53-1`（前端 JS 可无损表示）
-- `ASPECT_PRESETS`：`1:1` / `2:3` / `3:2`
-- 进度阶段：排队 2% → 准备 3% → 加载模型 4~9% → 理解描述 / 处理参考图 9~11% → 绘制 12~94%（按 KSampler 步数线性）→ 生成图像 95% → 保存 97~99% → 完成 100%
+### 4.3 VLM 请求（`vlm.py` / `imaging.py`）
+- 命令行：`llama-server -m <model> --mmproj <mmproj> --host 127.0.0.1 --port 8189 -ngl 99 -c 4096 [extra_args]`，
+  `CREATE_NO_WINDOW`，日志 `logs/vlm.log`。
+- 端口上已有健康的 llama-server → 复用且不关闭；端口被其他程序占用 → 明确报错。
+- 三套系统提示词：文生图改写 / 看图编辑（描述修改后的整张图，禁用 remove/change/add 等指令词）/
+  看图描述（参考图 + 空指令）。局部重绘附加涂抹区域的英文方位（如 “the upper right of the image
+  (roughly 6% of the picture area)”），不在图上画标记，避免被描述进画面。
+- 图片：EXIF 摆正 → 透明铺白 → 最长边 ≤ 768 → JPEG q88 → base64 `image_url`。
+- 输出清洗：去 `<think>`（含未闭合）、“Sure/Here is”前言、`Prompt:` 等标签、引号、代码块、Markdown；
+  残留少量中文直接剔除，中文为主则报错；超过 1500 字符在句读处截断。
+- 请求参数：`temperature 0.35`、`max_tokens 360`、`chat_template_kwargs.enable_thinking=false`。
 
-### 4.3 ComfyUI 客户端 `chromastudio/comfy.py`
-- `upload_image`：multipart 字段 `image`、`type=input`、`overwrite=true`，返回值带子目录拼接
-- `queue_prompt`：附带客户端生成的 `prompt_id`（新版 ComfyUI 采用，旧版忽略）；400 响应交给 `errors.describe_prompt_error`
-- `get_queue` / `delete_queued` / `interrupt(prompt_id)` / `get_history` / `view`
-- `run_events`：常驻 WebSocket，断线自动重连（1s 起，退避到 5s），heartbeat 20s，不限消息大小；文本事件 → `on_event`，二进制预览帧 → `on_binary`
-- 连接失败统一抛 `ComfyUIUnavailable`（503，中文提示）
+### 4.4 局部重绘（`workflow.build_inpaint` / `imaging.prepare_mask` / `painter.js`）
+- 前端画笔：矢量笔画记录 + 重放实现撤销 / 重做；画笔 / 橡皮 / 反选 / 清空 / 大小（`[` `]`）；
+  导出黑底白笔 PNG（与参考图同尺寸，超过 2048 边长时等比缩小）。
+- 服务端：遮罩按 EXIF 摆正后的参考图尺寸**最近邻**对齐，灰度 ≥128 才算涂抹；未涂抹像素严格为 0。
+- 节点链：`LoadImage(遮罩)` → `ImageScaleToTotalPixels(nearest-exact, 1.0, 16)`（与参考图同参数，尺寸必然一致）→
+  `ImageToMask(red)` → `SetLatentNoiseMask(VAEEncode(缩放后的参考图))` → `KSampler`（denoise 0.5～1.0，默认 0.9）→
+  `VAEDecode` → `ImageCompositeMasked(destination=缩放后的参考图, source=解码结果, mask)` → `SaveImage`。
+  最后的合成保证遮罩外像素与（缩放后的）原图逐像素一致。
 
-### 4.4 任务编排 `chromastudio/studio.py`
-- **同一时间只跑一个任务**（6GB 显存），并发提交返回 409
-- 提交流程：先占位防并发 → 参考图按 sha1 去重另存到 `data/refs/` → 上传为 `chromastudio_ref_<sha1>.<ext>` → 拼装 → 排队 → 推送任务快照 → 后台 `_run`
-- 事件处理：`execution_start` / `executing`（`node=None` 视为完成）/ `progress`（只认 KSampler 节点）/ `executed`（记录输出）/ `execution_success` / `execution_error` / `execution_interrupted`
-- 旧版 ComfyUI 兼容：拿到真实 prompt_id 前的事件先缓存（orphans），拿到后回放
-- 兜底轮询：在线每 3s、离线每 1s 查 `/history`、`/queue`；连续两次在两处都找不到 → 报「任务已从 ComfyUI 队列中消失」；任务中 ComfyUI 失联超过 20s → 报「连接已中断（可能显存 / 内存不足崩溃）」
-- 停止：排队中 → `POST /queue {"delete": [...]}`；执行中 → `POST /interrupt {"prompt_id": ...}`（不误停别人的任务）；10s 内无回音则强制标记已停止
-- 完成：重试读取 `/history`（处理 `execution_success` 先于写历史的竞态）→ `/view` 取图 → 存到 `data/images/<时间>-<任务ID前8位>.png` → 从 PNG 头解析真实宽高 → 写 SQLite → 推送 `done`
-- 预览帧：解析二进制类型 1（PREVIEW_IMAGE）与 4（带元数据），节流后以 data URL 推送
-- 删除记录：删 DB 行、缓存图、缩略图；参考图在无其他记录引用时才删；**不删** ComfyUI `output` 原文件
+### 4.5 界面（`web/`）
+- 结构：顶栏（品牌 + 状态胶囊弹层：绘画引擎 / 理解引擎 / 最近问题 / 日志末尾 / 重启引擎；作品集按钮）→
+  舞台（欢迎页 / 热身页 / 作品装裱视图 + 博物馆式说明卡）→ 胶片条（最近作品与进行中的任务）→
+  输入栏（创作 / 改图 / 局部重绘，参考图槽、文本框、画幅 / 贴近原图 / 风格 / 张数 / 智能理解、停止、印章式生成按钮）。
+- 覆盖层：作品集（瀑布流、全部 / 收藏 / 三种模式筛选、搜索、无限滚动）、灯箱、涂抹画板、拖放提示、轻提示。
+- 快捷键：Enter 生成、Shift+Enter 换行、`/` 聚焦输入、← → 切换作品、G 作品集、F 收藏、Esc 关闭。
+- 说明卡的「AI 理解为」只展示英文描述本身，不出现任何参数；测试按整词检查 `index.html` / `app.js` / `painter.js`
+  中不出现 cfg、sampler、scheduler、seed、steps、gguf、safetensors、unet、clip、vae、lora、checkpoint、ksampler、comfy
+  以及「采样」「种子」「节点」「模型路径」等词。
 
-### 4.5 错误翻译 `chromastudio/errors.py`
-- 缺节点（新格式 `missing_node_type` 与旧格式 `Cannot execute because node X does not exist`）→ 提示安装 / 更新 ComfyUI-GGUF
-- `value_not_in_list` 的 `unet_name` / `clip_name` / `vae_name` → 「找不到模型文件 xxx」，并指出目录与 `config.json` 字段
-- `clip_type`、采样器、调度器不支持；`resolution_steps` 不支持（ComfyUI 过旧）；参考图无法读取
-- 执行期 OOM（`out of memory`、`Allocation on device` 等）→ 「显存不足」
-
-### 4.6 Web 服务 `chromastudio/server.py`
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/` | `web/index.html` |
-| GET | `/static/*` | 前端静态资源（no-cache） |
-| GET | `/api/status` | 元数据（画幅、denoise 范围、版本）+ 在线状态 + 当前任务 |
-| GET | `/api/events` | SSE：`hello` / `status` / `job` / `preview` / `done` / `failed` / `cancelled` / `deleted`，15s 心跳 |
-| POST | `/api/generate` | multipart（也接受 urlencoded / JSON）：`prompt`、`aspect`、`denoise`、`image`；成功 202 |
-| POST | `/api/stop` | 停止当前任务 |
-| GET | `/api/history?limit=&before=` | 分页，返回 `items` + `has_more` |
-| DELETE | `/api/history/{id}` | 删除记录 |
-| GET | `/api/images/{name}` | 原图（`?download=1` 附件下载） |
-| GET | `/api/thumbs/{name}` | Pillow 懒生成 480px WEBP 缩略图，失败退回原图 |
-| GET | `/api/refs/{name}` | 参考图副本（用于「复用」） |
-
-- 安全：修改类请求必须带头 `X-ChromaStudio: 1`（防 CSRF）；监听回环地址时校验 Host（防 DNS 重绑定）；文件名白名单（防路径穿越）
-- 限制：参考图 30MB；提示词 4000 字；文生图必须有提示词，图生图允许空提示词
-- 统一 JSON 错误格式 `{"error": {"code", "message"}}`，消息为中文
-- `serve()` 端口占用时抛 `PortInUse`
-
-### 4.7 启动器 `start.py` + `chromastudio/launcher.py`
-- `start.py` 只依赖标准库；首次运行自动复制 `config.example.json` → `config.json`
-- 当前 Python 缺 aiohttp 时，自动用 `comfyui_python` 重新运行自己（环境变量 `CHROMASTUDIO_HANDOFF` 防循环）
-- 若 7860 上已有 ChromaStudio → 直接打开窗口后退出
-- ComfyUI：已在运行就复用；非本机地址或未配置 `comfyui_dir` 则跳过；否则后台执行 `python main.py --listen 127.0.0.1 --port 8188 [extra_args]`
-  - `comfyui_dir` 兼容便携版根目录（自动找 `ComfyUI/main.py`）
-  - `comfyui_python` 未配置时自动查找 `.venv` / `venv` / `python_embeded`
-  - 日志写 `logs/comfyui.log`（超过 5MB 轮转），子进程设 `PYTHONIOENCODING=utf-8`
-  - 默认最多等待 180s 就绪；进程提前退出会打印日志末尾；超时则先打开界面，就绪后自动连上
-- 打开窗口：先等首页返回 200 → Edge 路径（Program Files / LocalAppData / 注册表 App Paths / PATH）`--app=URL` → `cmd /c start msedge` → Chromium → 默认浏览器
-- 退出：Ctrl+C、SIGTERM、Ctrl+Break 都走正常流程，只关闭自己拉起的 ComfyUI
-  - Windows：子进程用 `CREATE_NEW_PROCESS_GROUP`，关闭时先发 `CTRL_BREAK_EVENT`，15s 后 `terminate`，再 `kill`
-  - Windows：子进程加入 `KILL_ON_JOB_CLOSE` 作业对象，启动器被强杀时 ComfyUI 也会退出
-  - Linux / macOS：新会话 + `SIGINT` 进程组
-- 本机探测不走系统代理（防全局代理拦截 127.0.0.1）
-- CLI：`--config`、`--no-browser`、`--no-comfyui`、`--comfyui-timeout`
-
-### 4.8 `launch.bat`
-- 纯 ASCII + CRLF（`.gitattributes` 的 `*.bat -text` 保证原样存储）
-- 选择 Python：`config.json` 的 `comfyui_python`（PowerShell 读取并 Resolve-Path）→ `py -3` → `python`（用 `-c "import sys"` 排除 Microsoft Store 占位程序）
-- 非 0 退出时 `pause` 方便看错误
-
-### 4.9 前端 `web/`
-- 深色（底色 `#0a0a0c`），主题渐变色（粉→紫→蓝→绿）用于品牌标志与进度条；系统字体栈（Segoe UI / 微软雅黑），无外部资源
-- 顶栏：品牌 + 连接状态（已就绪 / ComfyUI 未连接 / 服务未连接）
-- 舞台：用容器查询单位按比例自适应；生成中显示流动渐变背景、大号百分比、阶段文字、底部进度条，有预览帧时叠加模糊预览；完成后图片「模糊 → 清晰」出现
-- 舞台悬浮操作：查看大图、保存原图、复用提示词、删除（二次点击确认，3 秒失效）
-- 画廊：横向缩略图条，按 key 复用 DOM 防闪烁，滚轮横向滚动，滚到末尾加载更多（每页 60），参考图生成的带角标，生成中占位显示环形进度
-- 大图：←/→ 切换、Esc 关闭、点击背景关闭、可保存 / 复用 / 删除
-- 输入栏：自动增高（最多约 6 行）；输入法选词时按 Enter 不发送；发送后像聊天一样清空，**失败或停止时自动恢复**提示词与参考图
-- 参考图：点击 / 拖拽（全屏遮罩）/ 粘贴；非 PNG / JPG / WEBP / BMP / GIF 格式在浏览器内转 PNG；30MB 上限
-- 画幅菜单、滑块位置存在 localStorage
-- 进度动画：长时间无事件（如首次加载模型）时向当前阶段上限缓慢爬升，避免卡住感
-- 保存原图：优先 `showSaveFilePicker`（另存为对话框），否则普通下载
-- 复用：填回提示词；文生图恢复画幅，图生图恢复参考图与滑块值
-- 刷新页面或多窗口时，通过 SSE `hello` 恢复正在进行的任务进度
-- 输入框占位提示「英文描述效果更佳」（Chroma 的 T5 编码器主要理解英文）
+### 4.6 HTTP API（`server.py`）
+`GET /api/status`、`GET /api/events`（SSE：hello / status / task / task_end / done / preview / record / deleted）、
+`POST /api/generate`（multipart：prompt、style、count、smart、aspect 或 denoise、image、mask；或 JSON `variation_of`）、
+`POST /api/stop`（可带 `task_id`）、`GET /api/history`（limit、before、favorite、mode、q）、
+`DELETE /api/history/{id}`、`POST /api/history/{id}/favorite`、`GET /api/images|thumbs|refs|masks/{name}`、
+`POST /api/engine/restart`、`POST /api/bye`。写操作需 `X-ChromaStudio: 1` 头（防 CSRF；`/api/bye` 信标除外），只监听本机时校验 Host（防 DNS 重绑定）。
 
 ---
 
-## 5. 测试与验证
+## 5. 测试
 
-### 5.1 自动化测试
 ```bat
-:: Windows，用 ComfyUI 的 Python，无需 GPU、无需 pytest
 C:\AI\ComfyUI\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 ```
-结果：**88 个全部通过**（unittest 与 pytest 均通过，ResourceWarning 已清除，pyflakes 无告警，`node --check web/app.js` 通过）。
 
-覆盖要点：
-- Prompt JSON：节点类名集合、每条连线、模型名、采样参数、`EmptySD3LatentImage` 尺寸、`ImageScaleToTotalPixels` 三个参数、denoise 限幅、随机 seed、可 JSON 序列化
-- 配置：默认值、示例文件与默认值一致、深度合并、错误汇总、JSON 行号、反斜杠 / 逗号提示、BOM、环境变量
-- 启动器：真实拉起一个假 ComfyUI 进程 → 就绪 → 优雅关闭；启动崩溃时打印日志；跳过逻辑；代理绕过；Edge 参数；`launch.bat` 纯 ASCII + CRLF
-- 端到端（假 ComfyUI）：文生图 / 图生图全流程、进度单调、旧版 ComfyUI 兼容、预览转发、删除、409 忙、停止运行中任务、停止排队任务（不误停他人）、缺模型、显存不足、任务丢失、ComfyUI 离线 503、参数校验、CSRF / Host / 路径安全、分页、SSE 流、WebSocket 重连
+| 模块 | 覆盖 |
+|---|---|
+| `test_server` | 端到端（假 ComfyUI + 假 VLM）：三种模式、串行队列与停止、显存铁律顺序 `free → vlm_start → vlm_ready → vlm_chat → vlm_stopped → 首次提交`、批量只改写一次、VLM 不可用回退、引擎热身、离线、预检、参数校验、作品集、SSE、体验红线 |
+| `test_vlm` | 命令行参数、可用性检查、多模态消息（base64 JPEG ≤768）、输出清洗、**真实子进程**启停与端口释放、启动崩溃 / 超时、外部实例复用、端口占用、HTTP 错误 |
+| `test_workflow` | 节点类名与连线、固定参数、7 画幅、9 风格、denoise 限幅、局部重绘链、阶段进度 |
+| `test_imaging` | 参考图规范化、EXIF 旋转、遮罩最近邻对齐（无灰边）、透明遮罩、≤768 JPEG、方位描述、缩略图、无 Pillow 降级 |
+| `test_history` | v1 → v2 升级、prompt / resolved_prompt、收藏、筛选、LIKE 通配符转义 |
+| `test_engine` / `test_lifecycle` | 引擎状态机、真实子进程托管；窗口进程 / 页面连接 / bye 信标退出判定 |
+| `test_launcher` / `test_desktop` | Edge 参数、窗口进程追踪、pythonw 交接、`.bat` 编码、快捷方式脚本（UTF-16LE）、图标尺寸、进程标志 |
+| `test_config` / `test_errors` | 配置默认值与校验（含 vlm 段）、错误中文化 |
 
-### 5.2 手动验证（云端 Linux）
-- Playwright 驱动真实浏览器跑完整 UI 流程，**控制台零错误**：生成、停止并恢复输入、参考图、画幅跟随、大图、复用、删除确认、粘贴图片、离线状态、1000×680 小窗口
-- `start.py` 自动拉起假 ComfyUI → Ctrl+C / SIGTERM 退出，退出码 0，ComfyUI 子进程无残留；日志中文正常
-- 已向用户发送 4 张 UI 截图（空状态 / 生成中 / 完成 / 参考图模式）
-
-### 5.3 无显卡演示
-```bat
-python -m tests.fake_comfyui --port 8188 --full-size
-python start.py
-```
+本地结果：231 个测试全部通过（Python 3.13、3.11），`pyflakes` 无告警，`node --check` 通过；
+另用 Playwright 在 1440×900 与 1280×760 下检查了热身 / 失败 / 欢迎 / 批量 / 作品 / 改图 / 涂抹 / 局部重绘 /
+对比 / 作品集 / 队列 / 灯箱等界面，控制台无错误。
 
 ---
 
@@ -237,78 +174,58 @@ python start.py
 
 | 决策 | 理由 |
 |---|---|
-| 放在仓库根目录 | 用户明确要求；与 `fish-taste/` 互不影响 |
-| aiohttp + 零构建前端 | ComfyUI 环境自带 aiohttp / Pillow，免安装、免构建 |
-| SSE 而非 WebSocket 推送前端 | 单向推送足够，浏览器自动重连，实现简单 |
-| 单任务 | 6GB 显存，ComfyUI 本身也是串行 |
-| 提交在请求内同步完成 | 缺模型、缺节点等错误可直接以 HTTP 错误返回并恢复输入 |
-| WebSocket + 轮询双保险 | 防止漏事件、ComfyUI 重启或崩溃时任务卡死 |
-| 客户端生成 prompt_id + 事件缓存回放 | 兼容新旧版 ComfyUI，避免事件早于响应到达 |
-| 参考图按 sha1 命名并上传 | ComfyUI input 目录去重，便于「复用」 |
-| 不删除 ComfyUI output 文件 | 那是用户的原始存档，更安全 |
-| 节点编号用数字字符串 | 与 ComfyUI 网页端导出格式一致，兼容性最好 |
-| 不加 `--disable-auto-launch` 等额外参数 | 旧版 ComfyUI 不认识会启动失败；需要时用 `comfyui_extra_args` |
-| 配置示例用正斜杠 | 避免 JSON 反斜杠转义陷阱 |
+| 启动器自身进作业对象，而非逐个子进程加入 | 不存在“先启动、后加入”的竞态，孙进程也能被覆盖 |
+| Edge 独立配置目录 + 窗口进程监视 + SSE 兜底 | 只有独立配置目录时，启动的 msedge 进程才代表这个窗口；SSE / bye 防止 Edge 交接或异常时应用残留 |
+| 遮罩与参考图走相同的 `ImageScaleToTotalPixels` | 两者源尺寸一致、参数一致 → 缩放后尺寸必然一致；`nearest-exact` 避免灰边 |
+| `SetLatentNoiseMask` + `ImageCompositeMasked` | Chroma 不是专用重绘模型；最终合成从根本上保证遮罩外像素不变 |
+| VLM 只在 VLM 可用时计划改写；运行失败即报错 | 不让未改写的中文悄悄送去生图（T5 对中文理解差），也不在没配置时打扰用户 |
+| `/free` 不受支持时拒绝启动 VLM | 宁可提示更新，也不让两套模型同时占用 6GB 显存 |
+| 改写结果随记录保存并用于「再来一张」 | 批量 / 变体不重复启动 VLM，速度快、结果一致 |
+| 快捷方式用 PowerShell `-EncodedCommand` | 不依赖 pywin32；UTF-16LE 编码让中文路径安全 |
 
 ---
 
-## 7. 超出需求的额外内容
+## 7. 额外内容
 
-- `comfyui_extra_args` 配置项（如 `["--preview-method", "latent2rgb"]` 开启实时预览，仅在 ChromaStudio 拉起 ComfyUI 时生效）
-- 生成中的实时预览帧显示（需 ComfyUI 开启预览）
-- Pillow 缩略图、`showSaveFilePicker` 另存为
-- 重复启动时直接打开已有窗口
-- Windows 作业对象兜底、代理绕过、便携版 / venv 自动识别
-- CSRF / Host / 路径穿越防护
-- 假 ComfyUI 服务器（测试 + 无 GPU 演示）
-- 图生图允许空提示词（基于参考图自由变化）
+- 状态胶囊弹层：引擎与理解引擎状态、最近问题、日志末尾、一键重启引擎
+- 「再来一张 / 再来一组」、以此继续改、复用描述、前后对比滑块、收藏与搜索
+- 预检：连上 ComfyUI 后用 `/object_info` 检查 GGUF 节点、模型文件、`chroma` 类型与 `resolution_steps`，问题以中文显示在状态弹层（不阻止生成）
+- 假 llama-server（`tests/fake_llama.py`）：记录请求要点，测试与无显卡演示两用
 
 ---
 
 ## 8. 待用户在 Windows 本地验收
 
-云端为 Linux，以下部分**无法实际运行**，需在本机确认：
+云端为 Linux，以下需要在真机确认：
 
-1. `launch.bat` 能找到 Python 并启动（PowerShell 读取 `comfyui_python`）
-2. Edge `--app` 独立窗口能否正常弹出
-3. 自动拉起 ComfyUI；Ctrl+C 退出时 ComfyUI 是否被 `CTRL_BREAK_EVENT` 关闭；直接关闭黑色窗口时是否一并退出（作业对象兜底）
-4. 与真实 ComfyUI-GGUF + Chroma1-HD 模型联调：
-   - `CLIPLoaderGGUF` 的 `type` 是否支持 `chroma`
-   - `ImageScaleToTotalPixels` 是否支持 `resolution_steps`（旧版会被忽略，不报错）
-   - 若参数不兼容，界面会弹出中文错误，按提示调整或反馈错误内容
-5. 6GB 显存下 1MP 生成与图生图是否稳定；首次加载模型的进度体验
+1. `install_shortcut.bat` 能创建桌面图标；图标显示正常；双击后**无任何黑框**。
+2. 1～2 秒内弹出 Edge 独立窗口（标题栏图标为应用图标），热身页正常、ComfyUI 就绪后提示可开始创作。
+3. 点 × 关闭：`logs/chromastudio.log` 显示“应用窗口已关闭，正在退出”，任务管理器中 python / ComfyUI /
+   llama-server 全部消失，显存回到空闲水平。另试：任务管理器强制结束 pythonw，子进程应一并消失。
+4. 理解引擎：生成时日志顺序为 `/free` → 启动 llama-server → 就绪 → 改写 → 已关闭 → 提交 ComfyUI；
+   `nvidia-smi` 中两者不应同时占用显存；作品说明卡显示「AI 理解为」英文描述。
+5. 真实模型下的兼容性：
+   - llama-server b13145 是否接受 `chat_template_kwargs`（不接受时会忽略，或在 `logs/vlm.log` 中报错）；
+   - Vulkan 后端关闭进程后显存是否立即归还（`_settle_vram` 只针对 ComfyUI 侧）；
+   - `ImageScaleToTotalPixels` 的 `resolution_steps`、`ImageCompositeMasked` 在本机 ComfyUI 版本可用。
+6. 局部重绘：涂抹区域外与原图逐像素一致（可在对比滑块下放大检查）；边缘融合效果是否满意
+   （默认重绘强度 0.9，可用「贴近原图 ↔ 自由发挥」调整）。
 
 ---
 
 ## 9. 已知限制
 
-- T5 编码器对中文理解有限，建议英文描述
-- 刷新期间若错过 `failed` 事件，不会弹出错误提示（历史会自动刷新）
-- Edge 窗口不随启动窗口关闭（关闭后界面显示「服务未连接」）
-- 按 Ctrl+C 退出后，cmd 可能询问「终止批处理操作吗」，属正常现象
-- 删除记录不删 ComfyUI `output` 原图
+- 结果图分辨率为“缩放到约 100 万像素后”的原图尺寸（防 6GB OOM），遮罩外像素与缩放后的原图一致。
+- 每次需要改写的任务都要冷启动 VLM（约数秒～十几秒，取决于硬盘与显卡），这是显存铁律的代价；
+  可关闭「智能理解」跳过。
+- 若用户手动用同一配置目录打开了 Edge，窗口进程可能被交接，此时依靠页面连接在 4～15 秒内退出。
+- 删除作品不会删除 ComfyUI `output` 中的原图。
 
 ---
 
 ## 10. 获取方式
 
-- 分支：`claude/quirky-feynman-ysim3b`
-- 打包下载（需登录 GitHub，私有仓库）：
-  https://github.com/zhaoqing327-lang/codex/archive/refs/heads/claude/quirky-feynman-ysim3b.zip
-- 网页浏览：https://github.com/zhaoqing327-lang/codex/tree/claude/quirky-feynman-ysim3b
-- 克隆：`git clone -b claude/quirky-feynman-ysim3b https://github.com/zhaoqing327-lang/codex.git ChromaStudio`
-- 会话中另行发送过只含 ChromaStudio 的 `ChromaStudio.zip`（不含 fish-taste）
-
-### 本地启动三步
-1. 复制 `config.example.json` 为 `config.json`（首次运行也会自动生成）
-2. 修改 `comfyui_dir`、`comfyui_python` 为本机路径（用 `/`）
-3. 双击 `launch.bat`
-
----
-
-## 11. 后续可选方向（未做）
-
-- 关闭 Edge 窗口时自动退出整个应用（需独立 Edge 配置目录，有首次运行界面风险，未实现）
-- 中文提示词自动翻译（需本地翻译模型，与「不下载模型」要求冲突）
-- 多任务队列、批量生成
-- 未创建 PR（用户未要求）
+- 分支：`claude/elegant-dijkstra-wospg7`
+- 克隆：`git clone -b claude/elegant-dijkstra-wospg7 https://github.com/zhaoqing327-lang/codex.git ChromaStudio`
+- 本地启动：复制 `config.example.json` 为 `config.json` 并填写路径 → 双击 `install_shortcut.bat` → 双击桌面图标。
+- 未创建 PR（用户未要求）。

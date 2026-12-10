@@ -5,19 +5,19 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import signal
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
 import webbrowser
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from . import procutil
 from .config import APP_ROOT, AppConfig
 
-IS_WINDOWS = os.name == "nt"
+IS_WINDOWS = procutil.IS_WINDOWS
 LOG_DIR = APP_ROOT / "logs"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
@@ -112,6 +112,16 @@ def resolve_comfyui_python(config: AppConfig, main_dir: Path | None = None) -> P
     return None
 
 
+def windowless_python(python: Path | str) -> Path:
+    """python.exe → 同目录的 pythonw.exe（存在时），用于无黑框运行。"""
+    path = Path(python)
+    if IS_WINDOWS and path.name.lower() == "python.exe":
+        candidate = path.with_name("pythonw.exe")
+        if candidate.is_file():
+            return candidate
+    return path
+
+
 def _rotate_log(path: Path, max_bytes: int = 5 * 1024 * 1024) -> None:
     try:
         if path.is_file() and path.stat().st_size > max_bytes:
@@ -133,7 +143,12 @@ def tail_file(path: Path, lines: int = 20) -> str:
 
 
 class ComfyUIProcess:
-    """由启动器拉起的 ComfyUI 子进程；只管理自己拉起的进程。"""
+    """由 ChromaStudio 拉起的 ComfyUI 子进程；只管理自己拉起的进程。
+
+    Windows 下以 ``CREATE_NO_WINDOW``（自身无控制台时）+ 新进程组启动，不弹黑框；
+    启动器进程已加入 KILL_ON_JOB_CLOSE 作业对象（见 :mod:`chromastudio.procutil`），
+    即使启动器被强制结束，ComfyUI 也会被系统一并结束。
+    """
 
     def __init__(self, config: AppConfig, *, log_path: Path | None = None):
         self.config = config
@@ -149,6 +164,10 @@ class ComfyUIProcess:
     @property
     def exit_code(self) -> int | None:
         return None if self.proc is None else self.proc.poll()
+
+    @property
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
 
     def listen_host(self) -> str:
         host = self.config.comfyui_host
@@ -181,20 +200,20 @@ class ComfyUIProcess:
         env = os.environ.copy()
         env.setdefault("PYTHONIOENCODING", "utf-8")  # 日志重定向到文件时避免编码错误
         env["PYTHONUNBUFFERED"] = "1"
-        kwargs: dict = {
-            "cwd": str(cwd),
-            "stdin": subprocess.DEVNULL,
-            "stdout": self._log_file,
-            "stderr": subprocess.STDOUT,
-            "env": env,
-        }
-        if IS_WINDOWS:
-            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # 让 Ctrl+C 由启动器统一处理
-        else:
-            kwargs["start_new_session"] = True
-        self.proc = subprocess.Popen(command, **kwargs)
-        if IS_WINDOWS:
-            self._job_handle = _kill_on_close_job(self.proc)
+        try:
+            self.proc = subprocess.Popen(
+                command,
+                cwd=str(cwd),
+                stdin=subprocess.DEVNULL,
+                stdout=self._log_file,
+                stderr=subprocess.STDOUT,
+                env=env,
+                **procutil.popen_background_kwargs(),
+            )
+        except OSError:
+            self._close_log()
+            raise
+        self._job_handle = procutil.attach_kill_on_close(self.proc)
         return command
 
     def wait_ready(self, timeout: float = 180.0,
@@ -213,136 +232,23 @@ class ComfyUIProcess:
                 on_tick(elapsed)
             time.sleep(1.0)
 
+    def log_tail(self, lines: int = 20) -> str:
+        return tail_file(self.log_path, lines)
+
     def stop(self, timeout: float = 15.0) -> None:
-        proc = self.proc
+        """先发送中断信号（Windows：Ctrl+Break）等待 ComfyUI 自行退出，超时后 terminate / kill。"""
         try:
-            if proc is None or proc.poll() is not None:
-                return
-            try:
-                if IS_WINDOWS:
-                    proc.send_signal(signal.CTRL_BREAK_EVENT)
-                else:
-                    os.killpg(proc.pid, signal.SIGINT)
-                proc.wait(timeout)
-                return
-            except (subprocess.TimeoutExpired, OSError, ValueError):
-                pass
-            proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(5)
+            procutil.stop_process(self.proc, graceful=min(timeout, 8.0) if IS_WINDOWS else timeout)
         finally:
-            if self._log_file is not None:
-                try:
-                    self._log_file.close()
-                except OSError:
-                    pass
-                self._log_file = None
+            self._close_log()
 
-
-def _kill_on_close_job(proc: subprocess.Popen[bytes]):
-    """Windows：把子进程放进“随句柄关闭而终止”的作业对象，启动器被强制结束时 ComfyUI 也会退出。"""
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        class IO_COUNTERS(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_ulonglong) for name in (
-                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-        class BASIC_LIMIT(ctypes.Structure):
-            _fields_ = [
-                ("PerProcessUserTimeLimit", ctypes.c_int64),
-                ("PerJobUserTimeLimit", ctypes.c_int64),
-                ("LimitFlags", wintypes.DWORD),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", wintypes.DWORD),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", wintypes.DWORD),
-                ("SchedulingClass", wintypes.DWORD),
-            ]
-
-        class EXTENDED_LIMIT(ctypes.Structure):
-            _fields_ = [
-                ("BasicLimitInformation", BASIC_LIMIT),
-                ("IoInfo", IO_COUNTERS),
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-        kernel32.SetInformationJobObject.restype = wintypes.BOOL
-        kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int,
-                                                     ctypes.c_void_p, wintypes.DWORD]
-        kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-
-        job = kernel32.CreateJobObjectW(None, None)
-        if not job:
-            return None
-        info = EXTENDED_LIMIT()
-        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
-            return None
-        if not kernel32.AssignProcessToJobObject(job, int(proc._handle)):  # type: ignore[attr-defined]
-            return None
-        return job
-    except Exception:  # noqa: BLE001 - 作业对象只是兜底，失败不影响正常运行
-        return None
-
-
-def ensure_comfyui(config: AppConfig, process: ComfyUIProcess, say: Say,
-                   timeout: float = 180.0) -> bool:
-    """确保 ComfyUI 可用；必要时在后台拉起。返回 ComfyUI 当前是否就绪。"""
-    url = config.comfyui_url
-    if comfyui_alive(url):
-        say(f"ComfyUI 已在运行：{url}")
-        return True
-    if not is_loopback(config.comfyui_host):
-        say(f"ComfyUI（{url}）未响应；非本机地址，不自动启动。")
-        return False
-    if not config.comfyui_dir:
-        say(f"ComfyUI（{url}）未运行，且未配置 comfyui_dir，跳过自动启动；请先手动启动 ComfyUI。")
-        return False
-    try:
-        command = process.start()
-    except LaunchError as exc:
-        say(f"无法自动启动 ComfyUI：{exc}")
-        return False
-    except OSError as exc:
-        say(f"无法自动启动 ComfyUI：{exc}")
-        return False
-
-    say("正在后台启动 ComfyUI：" + subprocess.list2cmdline(command))
-    say(f"ComfyUI 日志：{process.log_path}")
-    interactive = sys.stdout.isatty()
-
-    def tick(elapsed: float) -> None:
-        if interactive:
-            print(f"\r[ChromaStudio] 等待 ComfyUI 就绪… {int(elapsed)}s ", end="", flush=True)
-
-    ready = process.wait_ready(timeout, on_tick=tick)
-    if interactive:
-        print("\r" + " " * 48 + "\r", end="", flush=True)
-    if ready:
-        say("ComfyUI 已就绪。")
-        return True
-    code = process.exit_code
-    if code is not None:
-        process.stop()  # 进程已退出：仅关闭日志文件
-        say(f"ComfyUI 启动失败（退出码 {code}），日志末尾：")
-        print(tail_file(process.log_path), flush=True)
-    else:
-        say("ComfyUI 仍在启动中，先打开界面；ComfyUI 就绪后会自动连接。")
-    return False
+    def _close_log(self) -> None:
+        if self._log_file is not None:
+            try:
+                self._log_file.close()
+            except OSError:
+                pass
+            self._log_file = None
 
 
 # ---- 浏览器 ---------------------------------------------------------------------------
@@ -377,48 +283,71 @@ def find_edge() -> str | None:
     return None
 
 
-def _spawn_detached(command: list[str]) -> None:
+def edge_arguments(url: str, profile_dir: Path | None = None) -> list[str]:
+    """Edge 独立应用窗口参数：无地址栏；独立配置目录让窗口进程可被追踪（关闭窗口 = 退出应用）。"""
+    args = [f"--app={url}"]
+    if profile_dir is not None:
+        args += [
+            f"--user-data-dir={profile_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ]
+    return args
+
+
+def _spawn(command: list[str], *, detached: bool = True) -> subprocess.Popen[bytes]:
+    """启动浏览器进程。Windows 下脱离启动器的作业对象，避免窗口随作业被强制结束。"""
     kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
                     "stderr": subprocess.DEVNULL, "close_fds": True}
     if IS_WINDOWS:
-        kwargs["creationflags"] = (subprocess.DETACHED_PROCESS
-                                   | subprocess.CREATE_NEW_PROCESS_GROUP)
-    else:
-        kwargs["start_new_session"] = True
-    subprocess.Popen(command, **kwargs)
+        flags = procutil.CREATE_NEW_PROCESS_GROUP
+        if detached:
+            flags |= procutil.DETACHED_PROCESS
+        if procutil.self_in_job():
+            try:
+                return subprocess.Popen(command, creationflags=flags
+                                        | procutil.CREATE_BREAKAWAY_FROM_JOB, **kwargs)
+            except OSError:
+                pass  # 所在作业不允许脱离：普通方式启动
+        return subprocess.Popen(command, creationflags=flags, **kwargs)
+    kwargs["start_new_session"] = True
+    return subprocess.Popen(command, **kwargs)
 
 
-def open_app_window(url: str) -> str:
-    """优先用 Edge 的 --app 模式打开无地址栏独立窗口，返回打开方式说明。"""
+@dataclass
+class AppWindow:
+    how: str
+    process: subprocess.Popen[bytes] | None = None  # 可追踪的窗口进程（独立配置目录时）
+
+
+def open_app_window(url: str, profile_dir: Path | None = None) -> AppWindow:
+    """优先用 Edge 的 --app 模式打开无地址栏独立窗口。
+
+    提供 ``profile_dir`` 时使用独立的浏览器配置目录：启动的 msedge 进程即窗口所属的浏览器主进程，
+    关闭窗口后进程退出，启动器据此关闭整个应用。
+    """
+    if profile_dir is not None:
+        Path(profile_dir).mkdir(parents=True, exist_ok=True)
     edge = find_edge()
     if edge:
         try:
-            _spawn_detached([edge, f"--app={url}"])
-            return "Edge 应用窗口"
+            proc = _spawn([edge, *edge_arguments(url, profile_dir)])
+            return AppWindow("Edge 应用窗口", proc if profile_dir is not None else None)
         except OSError:
             pass
     if IS_WINDOWS:
         try:
-            _spawn_detached(["cmd", "/c", "start", "", "msedge", f"--app={url}"])
-            return "Edge 应用窗口"
+            _spawn(["cmd", "/c", "start", "", "msedge", *edge_arguments(url, profile_dir)])
+            return AppWindow("Edge 应用窗口")
         except OSError:
             pass
     for name in ("google-chrome", "chromium", "chromium-browser"):
         found = shutil.which(name)
         if found:
             try:
-                _spawn_detached([found, f"--app={url}"])
-                return "Chromium 应用窗口"
+                proc = _spawn([found, *edge_arguments(url, profile_dir)])
+                return AppWindow("Chromium 应用窗口", proc if profile_dir is not None else None)
             except OSError:
                 continue
     webbrowser.open(url)
-    return "默认浏览器"
-
-
-def open_when_ready(url: str, say: Say, timeout: float = 30.0) -> None:
-    if not wait_http_ok(url, timeout):
-        say(f"界面服务未在 {int(timeout)} 秒内就绪，请手动打开：{url}")
-        return
-    how = open_app_window(url)
-    say(f"已用{how}打开：{url}")
-    say("关闭此窗口或按 Ctrl+C 即可退出 ChromaStudio。")
+    return AppWindow("默认浏览器")
