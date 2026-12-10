@@ -1,0 +1,21 @@
+{
+  "comfyui_url": "http://127.0.0.1:8188",
+  "comfyui_dir": "C:/AI/ComfyUI",
+  "comfyui_python": "C:/AI/ComfyUI/.venv/Scripts/python.exe",
+  "comfyui_extra_args": [],
+  "app_host": "127.0.0.1",
+  "app_port": 7860,
+  "models": {
+    "unet": "Chroma1-HD-Q5_K_M.gguf",
+    "clip": "t5-v1_1-xxl-encoder-Q5_K_M.gguf",
+    "clip_type": "chroma",
+    "vae": "ae.safetensors"
+  },
+  "defaults": {
+    "steps": 25,
+    "cfg": 4.0,
+    "sampler_name": "euler",
+    "scheduler": "beta",
+    "negative_prompt": "low quality, blurry, worst quality, watermark, text, deformed, bad anatomy"
+  }
+}

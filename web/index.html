@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0a0a0c">
+  <title>ChromaStudio</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-image" viewBox="0 0 24 24"><path d="M14 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V11"/><path d="m4.5 17 4.6-4.6a1.5 1.5 0 0 1 2.1 0L16 17"/><path d="m14.5 15.5 1.4-1.4a1.5 1.5 0 0 1 2.1 0l1.7 1.7"/><path d="M18 3v6M15 6h6"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
+      <symbol id="i-reuse" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-ref" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m4.5 16.5 4-4a1.5 1.5 0 0 1 2.1 0l5.4 5.4"/><circle cx="15.5" cy="8.5" r="1.5"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">ChromaStudio</span>
+      </div>
+      <div class="conn" id="conn" data-state="connecting" role="status">
+        <span class="conn-dot" aria-hidden="true"></span>
+        <span class="conn-text" id="connText">连接中</span>
+      </div>
+    </header>
+
+    <main class="main" id="main">
+      <section class="stage" id="stage">
+        <div class="stage-empty" id="stageEmpty">
+          <div class="empty-orb" aria-hidden="true"></div>
+          <h1 class="empty-title">想画点什么？</h1>
+          <p class="empty-sub">在下方写一句描述，或拖入一张参考图开始创作。</p>
+          <p class="empty-offline" id="emptyOffline" hidden>还没有连接到 ComfyUI，请确认它已启动。</p>
+        </div>
+
+        <div class="stage-view" id="stageView" hidden>
+          <div class="frame-box">
+            <div class="frame" id="frame">
+              <img class="frame-img" id="frameImg" alt="" draggable="false">
+              <div class="frame-gen" id="frameGen" hidden>
+                <div class="gen-aurora" aria-hidden="true"></div>
+                <img class="gen-preview" id="genPreview" alt="" hidden>
+                <div class="gen-info">
+                  <div class="gen-percent" id="genPercent">0%</div>
+                  <div class="gen-stage" id="genStage">准备中</div>
+                </div>
+                <div class="gen-bar"><span id="genBar"></span></div>
+              </div>
+              <div class="frame-actions" id="frameActions">
+                <button type="button" class="icon-btn" data-action="zoom" title="查看大图" aria-label="查看大图"><svg><use href="#i-expand"/></svg></button>
+                <button type="button" class="icon-btn" data-action="save" title="保存原图" aria-label="保存原图"><svg><use href="#i-download"/></svg></button>
+                <button type="button" class="icon-btn" data-action="reuse" title="复用提示词" aria-label="复用提示词"><svg><use href="#i-reuse"/></svg></button>
+                <button type="button" class="icon-btn danger" data-action="delete" title="删除记录" aria-label="删除记录"><svg><use href="#i-trash"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="caption" id="caption">
+            <p class="caption-text" id="captionText"></p>
+            <div class="caption-meta" id="captionMeta"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="gallery" id="gallery" hidden aria-label="历史画廊">
+        <div class="gallery-track" id="galleryTrack" role="list"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="dock" id="dock">
+    <form class="composer" id="composer" autocomplete="off" novalidate>
+      <div class="composer-progress" id="composerProgress" aria-hidden="true"><span></span></div>
+
+      <div class="ref-row" id="refRow" hidden>
+        <div class="ref-chip">
+          <img id="refThumb" alt="参考图">
+          <button type="button" class="ref-remove" id="refRemove" title="移除参考图" aria-label="移除参考图"><svg><use href="#i-close"/></svg></button>
+        </div>
+        <div class="ref-info">
+          <span class="ref-title">参考图</span>
+          <span class="ref-sub">画幅将自动跟随参考图比例</span>
+        </div>
+      </div>
+
+      <textarea id="prompt" rows="1" maxlength="4000" spellcheck="false"
+        placeholder="描述你想要的画面…（英文描述效果更佳）"></textarea>
+
+      <div class="composer-bar">
+        <div class="tools">
+          <button type="button" class="tool" id="refBtn" title="上传参考图（也可拖拽图片或 Ctrl+V 粘贴）">
+            <svg><use href="#i-image"/></svg><span class="tool-text">参考图</span>
+          </button>
+
+          <div class="pill-wrap">
+            <button type="button" class="tool" id="aspectBtn" aria-haspopup="menu" aria-expanded="false" title="画幅比例">
+              <span class="ratio-icon" id="aspectIcon" aria-hidden="true"></span>
+              <span class="tool-text" id="aspectLabel">1:1</span>
+              <svg class="chev"><use href="#i-chevron"/></svg>
+            </button>
+            <div class="menu" id="aspectMenu" role="menu" hidden></div>
+          </div>
+
+          <label class="tool slider-pill" id="denoisePill" hidden title="贴近原图 ↔ 自由发挥">
+            <span class="slider-end">贴近原图</span>
+            <input type="range" id="denoise" min="0.35" max="0.9" step="0.01" value="0.65" aria-label="贴近原图到自由发挥">
+            <span class="slider-end">自由发挥</span>
+          </label>
+        </div>
+
+        <button type="submit" class="gen-btn" id="genBtn">
+          <svg class="gen-icon" id="genIcon"><use href="#i-send"/></svg>
+          <span id="genLabel">生成</span>
+        </button>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" hidden>
+    </form>
+  </div>
+
+  <div class="drop-overlay" id="dropOverlay" hidden>
+    <div class="drop-card">
+      <svg><use href="#i-image"/></svg>
+      <span>松开鼠标，添加为参考图</span>
+    </div>
+  </div>
+
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="查看大图">
+    <div class="lb-top">
+      <div class="lb-actions">
+        <button type="button" class="icon-btn" data-lb="save" title="保存原图" aria-label="保存原图"><svg><use href="#i-download"/></svg></button>
+        <button type="button" class="icon-btn" data-lb="reuse" title="复用提示词" aria-label="复用提示词"><svg><use href="#i-reuse"/></svg></button>
+        <button type="button" class="icon-btn danger" data-lb="delete" title="删除记录" aria-label="删除记录"><svg><use href="#i-trash"/></svg></button>
+        <span class="lb-sep"></span>
+        <button type="button" class="icon-btn" data-lb="close" title="关闭（Esc）" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+      </div>
+    </div>
+    <button type="button" class="lb-nav prev" data-lb="prev" aria-label="上一张"><svg><use href="#i-left"/></svg></button>
+    <figure class="lb-figure">
+      <img id="lbImg" alt="" draggable="false">
+    </figure>
+    <button type="button" class="lb-nav next" data-lb="next" aria-label="下一张"><svg><use href="#i-right"/></svg></button>
+    <div class="lb-caption">
+      <p id="lbText"></p>
+      <span id="lbMeta"></span>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
