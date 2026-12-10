@@ -61,6 +61,15 @@ class DeviceList:
     error: str | None = None
 
 
+_MIX_INPUT_KEYS = ("stereo mix", "立体声混音", "混音", "what u hear", "wave out", "cable output", "voicemeeter out")
+
+
+def is_mix_input_name(name: str) -> bool:
+    """“立体声混音”或虚拟声卡输出这类录音设备：录到的是电脑播放的声音，可以作为内录的备选来源。"""
+    low = name.lower()
+    return any(k in low for k in _MIX_INPUT_KEYS)
+
+
 _VIRTUAL_KEYS = ("cable input", "vb-audio", "voicemeeter", "virtual audio", "virtual cable", "虚拟")
 
 
@@ -247,13 +256,24 @@ class WasapiBackend:
         raise AudioError(f"无法打开输出设备 {name or '系统默认'}：{last}")
 
     # ------------------------------------------------------------------ capture
+    def _find_capture(self, p, name: str | None) -> tuple[dict, bool]:
+        """返回 (设备, 是否为 loopback)。名字正好是某个录音设备（如“立体声混音”）时直接用它录。"""
+        if name and not name.endswith(LOOPBACK_SUFFIX):
+            wi = self._wasapi_index(p)
+            for d in self._iter_devices(p):
+                if (int(d.get("hostApi", -1)) == wi and not d.get("isLoopbackDevice")
+                        and int(d["maxInputChannels"]) > 0 and d["name"] == name):
+                    return d, False
+        return self._find_loopback(p, name), True
+
     def start_capture(self, loopback_name: str | None, on_chunk: ChunkCallback,
                       keepalive: bool = True) -> CaptureHandle:
+        """开始内录。loopback_name 为播放设备的 “xxx [Loopback]” 名称、录音设备名称，或 None（系统默认播放设备）。"""
         if not self.ok:
             raise AudioError(self.error or "音频不可用")
         p = self._new_pa()
         try:
-            dev = self._find_loopback(p, loopback_name)
+            dev, is_loopback = self._find_capture(p, loopback_name)
             rate = int(dev["defaultSampleRate"])
             ch = max(1, int(dev["maxInputChannels"]))
 
@@ -271,7 +291,7 @@ class WasapiBackend:
                 stream = p.open(format=pyaudio.paInt16, channels=ch, rate=rate, input=True,
                                 input_device_index=int(dev["index"]), frames_per_buffer=1024,
                                 stream_callback=callback)
-            ka = self._open_keepalive(p, dev) if keepalive else None
+            ka = self._open_keepalive(p, dev) if (keepalive and is_loopback) else None
             handle = _WasapiCapture(self, p, stream, ka)
             handle.rate = rate
             handle.device_name = str(dev["name"])

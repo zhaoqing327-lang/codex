@@ -62,23 +62,7 @@ jobs:
           Write-Host "playback volume: $(Get-AudioDevice -PlaybackVolume)  mute: $(Get-AudioDevice -PlaybackMute)"
           Write-Host "recording volume: $(Get-AudioDevice -RecordingVolume)  mute: $(Get-AudioDevice -RecordingMute)"
 
-      - name: Audio end-to-end self-test (record via loopback, send via CABLE)
-        id: audio_first
-        continue-on-error: true
-        run: python -m app.selftest --audio selftest-out/audio-first
-
-      - name: Set playback volume to 100% and unmute
-        continue-on-error: true
-        shell: powershell
-        run: |
-          Import-Module AudioDeviceCmdlets
-          Set-AudioDevice -PlaybackVolume 100
-          Set-AudioDevice -PlaybackMute $false
-          Set-AudioDevice -RecordingVolume 100
-          Set-AudioDevice -RecordingMute $false
-          Write-Host "playback volume: $(Get-AudioDevice -PlaybackVolume)  mute: $(Get-AudioDevice -PlaybackMute)"
-
-      - name: Audio end-to-end self-test (after volume fix)
+      - name: Audio end-to-end self-test (record & send through VB-CABLE)
         id: audio
         continue-on-error: true
         run: python -m app.selftest --audio selftest-out/audio

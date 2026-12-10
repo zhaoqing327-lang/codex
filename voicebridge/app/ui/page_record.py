@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import customtkinter as ctk
 
 from .. import media, winutil
+from ..audio import is_mix_input_name
 from ..recorder import RecordOptions, RecordSession
 from .theme import C, MONO_FONT
 from .widgets import (Card, LevelMeter, PageHeader, ghost_button, label, option_menu, primary_button,
@@ -216,6 +217,11 @@ class RecordPage(ctk.CTkFrame):
             text = d.label + ("（默认）" if d.is_default else "")
             labels.append(text)
             self._source_map[text] = d.name
+        for d in devices.inputs:  # “立体声混音”等录音设备，作为内录的备选
+            if is_mix_input_name(d.name):
+                text = f"{d.name}（录音设备）"
+                labels.append(text)
+                self._source_map[text] = d.name
         self.source_menu.configure(values=labels)
         current = self.app.settings["loopback_device"]
         chosen = DEFAULT_SOURCE

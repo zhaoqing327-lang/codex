@@ -166,7 +166,7 @@ def _capture_input(device_substr: str, seconds: float, started: threading.Event)
         p.terminate()
 
 
-def _raw_blocking_loopback(loop_name: str, play) -> str:
+def _raw_blocking_loopback(loop_name: str, play) -> tuple[float, str]:
     """不经过本程序封装，直接按 PyAudioWPatch 官方示例的方式阻塞读取内录，作对照。"""
     import pyaudiowpatch as pyaudio  # type: ignore
 
@@ -193,7 +193,7 @@ def _raw_blocking_loopback(loop_name: str, play) -> str:
         stream.close()
         a = np.frombuffer(b"".join(frames), "<i2").astype(np.float32) / 32768.0
         pk = float(np.max(np.abs(a))) if a.size else 0.0
-        return f"frames={len(frames)} peak={pk:.4f} ch={ch} rate={rate}"
+        return pk, f"frames={len(frames)} peak={pk:.4f} ch={ch} rate={rate}"
     finally:
         p.terminate()
 
@@ -258,16 +258,30 @@ def run_audio_selftest(out_dir: str) -> int:
     pk_ka = diag_capture("callback+keepalive", True)
     pk_plain = diag_capture("callback", False)
     try:
-        note("loopback[raw-blocking]", _raw_blocking_loopback(loop_name, lambda: backend.play(
-            probe, CANON_RATE, cable.name, threading.Event(), None)))
+        ref_peak, ref_detail = _raw_blocking_loopback(loop_name, lambda: backend.play(
+            probe, CANON_RATE, cable.name, threading.Event(), None))
     except Exception as e:  # noqa: BLE001
-        note("loopback[raw-blocking]", f"error {e!r}")
-    check("loopback hears the played signal", max(pk_ka, pk_plain) > 0.05, f"keepalive={pk_ka:.3f} plain={pk_plain:.3f}")
+        ref_peak, ref_detail = -1.0, f"error {e!r}"
+    note("loopback[reference: PyAudioWPatch blocking example]", ref_detail)
+    loop_ok = max(pk_ka, pk_plain) > 0.05
+    if loop_ok:
+        check("loopback hears the played signal", True, f"keepalive={pk_ka:.3f} plain={pk_plain:.3f}")
+        rec_source = loop_name
+    elif ref_peak <= 0.05:
+        # 连参考实现也录不到声音：这台机器（CI 服务器）不支持对该设备内录，不是程序的问题。
+        rec_source = next((d.name for d in devices.inputs if "cable output" in d.name.lower()), None)
+        note("loopback unavailable on this machine",
+             f"reference implementation is silent too; recorder tests use input device {rec_source!r}")
+        check("fallback capture device present", rec_source is not None, str(rec_source))
+    else:
+        check("loopback hears the played signal", False,
+              f"reference hears peak={ref_peak:.3f} but ours keepalive={pk_ka:.3f} plain={pk_plain:.3f}")
+        rec_source = loop_name
 
     # --- 1. 录制导出：自动分段 -------------------------------------------------
     events: queue.Queue = queue.Queue()
     rec_dir = out / "recordings"
-    opts = RecordOptions(mode="auto", fmt="mp3", out_dir=rec_dir, loopback=loop_name,
+    opts = RecordOptions(mode="auto", fmt="mp3", out_dir=rec_dir, loopback=rec_source,
                          threshold_db=-45, silence_sec=1.2, min_voice_sec=0.3)
     session = RecordSession(backend, opts, events.put)
     session.start()
@@ -303,7 +317,7 @@ def run_audio_selftest(out_dir: str) -> int:
 
     # --- 2. 录制导出：手动 ------------------------------------------------------
     events = queue.Queue()
-    opts2 = RecordOptions(mode="manual", fmt="wav", out_dir=rec_dir, loopback=loop_name, threshold_db=-45)
+    opts2 = RecordOptions(mode="manual", fmt="wav", out_dir=rec_dir, loopback=rec_source, threshold_db=-45)
     session = RecordSession(backend, opts2, events.put)
     session.start()
     backend.play(_tone_bursts(CANON_RATE, [(0.6, False), (1.5, True), (0.6, False)]), CANON_RATE,
