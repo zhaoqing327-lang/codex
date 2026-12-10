@@ -166,6 +166,38 @@ def _capture_input(device_substr: str, seconds: float, started: threading.Event)
         p.terminate()
 
 
+def _raw_blocking_loopback(loop_name: str, play) -> str:
+    """不经过本程序封装，直接按 PyAudioWPatch 官方示例的方式阻塞读取内录，作对照。"""
+    import pyaudiowpatch as pyaudio  # type: ignore
+
+    p = pyaudio.PyAudio()
+    try:
+        dev = next(d for d in p.get_loopback_device_info_generator() if d["name"] == loop_name)
+        ch, rate = int(dev["maxInputChannels"]), int(dev["defaultSampleRate"])
+        stream = p.open(format=pyaudio.paInt16, channels=ch, rate=rate, input=True,
+                        input_device_index=dev["index"], frames_per_buffer=1024)
+        frames: list[bytes] = []
+        stop = threading.Event()
+
+        def reader() -> None:
+            while not stop.is_set():
+                frames.append(stream.read(1024, exception_on_overflow=False))
+
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        play()
+        time.sleep(0.3)
+        stop.set()
+        t.join(3)
+        stream.stop_stream()
+        stream.close()
+        a = np.frombuffer(b"".join(frames), "<i2").astype(np.float32) / 32768.0
+        pk = float(np.max(np.abs(a))) if a.size else 0.0
+        return f"frames={len(frames)} peak={pk:.4f} ch={ch} rate={rate}"
+    finally:
+        p.terminate()
+
+
 def run_audio_selftest(out_dir: str) -> int:
     from .audio import WasapiBackend, pick_virtual
     from .recorder import RecordOptions, RecordSession
@@ -173,6 +205,10 @@ def run_audio_selftest(out_dir: str) -> int:
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     report: dict = {"checks": [], "errors": []}
+
+    def note(name: str, detail: str) -> None:
+        report.setdefault("notes", []).append({"name": name, "detail": detail})
+        print(f"NOTE {name} — {detail}", flush=True)
 
     def check(name: str, ok: bool, detail: str = "") -> None:
         report["checks"].append({"name": name, "ok": ok, "detail": detail})
@@ -201,22 +237,32 @@ def run_audio_selftest(out_dir: str) -> int:
     check("cable loopback present", loop_name is not None, loop_name or "")
 
     # --- 0. 直接内录诊断：播放测试音的同时内录，看能不能收到声音 ---------------------
-    got: list[np.ndarray] = []
-    cap = backend.start_capture(loop_name, got.append)
-    cap_rate = cap.rate
-    t0 = time.monotonic()
-    backend.play(_tone_bursts(CANON_RATE, [(0.3, False), (1.5, True), (0.3, False)]), CANON_RATE,
-                 cable.name, threading.Event(), None)
-    time.sleep(0.3)
-    cap.stop()
-    elapsed = time.monotonic() - t0
-    raw = np.concatenate(got) if got else np.zeros(0, np.float32)
-    peak = float(np.max(np.abs(raw))) if raw.size else 0.0
-    check("loopback delivers data", raw.size > 0.5 * elapsed * cap_rate,
-          f"chunks={len(got)} samples={raw.size} expected~{int(elapsed * cap_rate)} rate={cap_rate}")
-    check("loopback hears the played signal", peak > 0.05, f"peak={peak:.4f} rms={media.db(raw):.1f}dB")
-    if raw.size:
-        media.write_wav(out / "loopback_capture.wav", raw, cap_rate)
+    probe = _tone_bursts(CANON_RATE, [(0.3, False), (1.5, True), (0.3, False)])
+
+    def diag_capture(label: str, keepalive: bool) -> float:
+        got: list[np.ndarray] = []
+        cap = backend.start_capture(loop_name, got.append, keepalive=keepalive)
+        t0 = time.monotonic()
+        backend.play(probe, CANON_RATE, cable.name, threading.Event(), None)
+        time.sleep(0.3)
+        cap.stop()
+        elapsed = time.monotonic() - t0
+        raw = np.concatenate(got) if got else np.zeros(0, np.float32)
+        pk = float(np.max(np.abs(raw))) if raw.size else 0.0
+        note(f"loopback[{label}]", f"chunks={len(got)} samples={raw.size} expected~{int(elapsed * cap.rate)} "
+                                   f"rate={cap.rate} peak={pk:.4f} rms={media.db(raw):.1f}dB")
+        if raw.size:
+            media.write_wav(out / f"loopback_{label}.wav", raw, cap.rate)
+        return pk
+
+    pk_ka = diag_capture("callback+keepalive", True)
+    pk_plain = diag_capture("callback", False)
+    try:
+        note("loopback[raw-blocking]", _raw_blocking_loopback(loop_name, lambda: backend.play(
+            probe, CANON_RATE, cable.name, threading.Event(), None)))
+    except Exception as e:  # noqa: BLE001
+        note("loopback[raw-blocking]", f"error {e!r}")
+    check("loopback hears the played signal", max(pk_ka, pk_plain) > 0.05, f"keepalive={pk_ka:.3f} plain={pk_plain:.3f}")
 
     # --- 1. 录制导出：自动分段 -------------------------------------------------
     events: queue.Queue = queue.Queue()

@@ -149,6 +149,12 @@ def test_pick_virtual():
     assert pick_virtual(outs).name.startswith("CABLE Input")
     assert pick_virtual(outs[:2]).name.startswith("VoiceMeeter")
     assert pick_virtual(outs[:1]) is None
+    # VB-CABLE 的 16 声道输出排在前面时，也要选普通的那个；有的系统里它叫 “Speakers (VB-Audio Virtual Cable)”
+    ci = [DeviceInfo("CABLE In 16 Ch (VB-Audio Virtual Cable)"), DeviceInfo("Speakers (VB-Audio Virtual Cable)")]
+    assert pick_virtual(ci).name.startswith("Speakers")
+    assert pick_virtual(ci[:1]).name.startswith("CABLE In 16")
+    user = [DeviceInfo("CABLE In 16ch (VB-Audio Virtual Cable)"), DeviceInfo("CABLE Input (VB-Audio Virtual Cable)")]
+    assert pick_virtual(user).name.startswith("CABLE Input")
 
 
 # --------------------------------------------------------------------------- recorder session

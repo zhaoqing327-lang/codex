@@ -69,18 +69,32 @@ def is_virtual_name(name: str) -> bool:
     return any(k in low for k in _VIRTUAL_KEYS)
 
 
+def _virtual_rank(name: str) -> int | None:
+    """越小越优先；None 表示不是虚拟声卡。
+
+    VB-CABLE 会同时装两个输出：普通的 “CABLE Input”（双声道，接到 CABLE Output）和
+    “CABLE In 16 Ch”（16 声道，有些系统上不可用），所以要避开后者。
+    在某些系统上普通那个会被显示成 “Speakers (VB-Audio Virtual Cable)”。
+    """
+    low = name.lower()
+    multi = "16 ch" in low or "16ch" in low
+    if low.startswith("cable input") and not multi:
+        return 0
+    if "cable input" in low and not multi:
+        return 1
+    if "vb-audio virtual cable" in low and not multi:
+        return 2
+    if is_virtual_name(name) and not multi:
+        return 3
+    if is_virtual_name(name):
+        return 9
+    return None
+
+
 def pick_virtual(outputs: list[DeviceInfo]) -> DeviceInfo | None:
     """在输出设备里找虚拟声卡，优先 VB-CABLE 的 CABLE Input。"""
-    for d in outputs:
-        if d.name.lower().startswith("cable input"):
-            return d
-    for d in outputs:
-        if "cable input" in d.name.lower():
-            return d
-    for d in outputs:
-        if is_virtual_name(d.name):
-            return d
-    return None
+    ranked = [(r, i, d) for i, d in enumerate(outputs) if (r := _virtual_rank(d.name)) is not None]
+    return min(ranked)[2] if ranked else None
 
 
 class CaptureHandle:
@@ -233,7 +247,8 @@ class WasapiBackend:
         raise AudioError(f"无法打开输出设备 {name or '系统默认'}：{last}")
 
     # ------------------------------------------------------------------ capture
-    def start_capture(self, loopback_name: str | None, on_chunk: ChunkCallback) -> CaptureHandle:
+    def start_capture(self, loopback_name: str | None, on_chunk: ChunkCallback,
+                      keepalive: bool = True) -> CaptureHandle:
         if not self.ok:
             raise AudioError(self.error or "音频不可用")
         p = self._new_pa()
@@ -256,8 +271,8 @@ class WasapiBackend:
                 stream = p.open(format=pyaudio.paInt16, channels=ch, rate=rate, input=True,
                                 input_device_index=int(dev["index"]), frames_per_buffer=1024,
                                 stream_callback=callback)
-            keepalive = self._open_keepalive(p, dev)
-            handle = _WasapiCapture(self, p, stream, keepalive)
+            ka = self._open_keepalive(p, dev) if keepalive else None
+            handle = _WasapiCapture(self, p, stream, ka)
             handle.rate = rate
             handle.device_name = str(dev["name"])
             return handle
@@ -371,7 +386,8 @@ class DemoBackend:
         loops = [DeviceInfo(d.name + LOOPBACK_SUFFIX, 10 + d.index, is_default=d.is_default) for d in outs]
         return DeviceList(loopbacks=loops, outputs=outs, default_output=spk)
 
-    def start_capture(self, loopback_name: str | None, on_chunk: ChunkCallback) -> CaptureHandle:
+    def start_capture(self, loopback_name: str | None, on_chunk: ChunkCallback,
+                      keepalive: bool = True) -> CaptureHandle:
         return _DemoCapture(on_chunk)
 
     def play(self, mono: np.ndarray, rate: int, device_name: str | None,
